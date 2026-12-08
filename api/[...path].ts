@@ -51,6 +51,7 @@ export default async function apiPath(req: GatewayRequest, res: GatewayResponse)
     if (incoming.pathname.includes("[...path]")) localUrl.searchParams.delete("path");
     req.url = localUrl.pathname + localUrl.search;
     try {
+      // @ts-ignore dist/index.js is emitted by the package build before Vercel functions are bundled.
       localAppPromise ??= import("../dist/index.js").then(module => module.createApp());
       const localApp = await localAppPromise;
       return localApp(req as any, res as any);
