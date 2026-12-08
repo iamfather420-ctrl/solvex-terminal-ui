@@ -169,8 +169,8 @@ export async function getSession(id: string, ownerId?: number) {
   return result[0];
 }
 
-export async function getControllingSession(projectId: string) {
-  const sessions = await listSessions(projectId);
+export async function getControllingSession(projectId: string, ownerId: number) {
+  const sessions = await listSessions(ownerId, projectId);
   return sessions.find(session => ["observing", "running", "paused", "manual"].includes(session.status));
 }
 
