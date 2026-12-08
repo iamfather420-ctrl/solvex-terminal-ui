@@ -60,7 +60,7 @@ export const appRouter = router({
       try { return await requestCommand({ ...input, sessionId: input.sessionId ?? (await db.getControllingSession(input.projectId, ctx.user.id))?.id, requestedBy: ctx.user.id }); }
       catch (error) { throw new TRPCError({ code: "PRECONDITION_FAILED", message: error instanceof Error ? error.message : "Command rejected" }); }
     }),
-    get: protectedProcedure.input(z.object({ id: z.string().min(1) })).query(async ({ input }) => {
+    get: protectedProcedure.input(z.object({ id: z.string().min(1) })).query(async ({ ctx, input }) => {
       const command = await db.getCommand(input.id, ctx.user.id);
       if (!command) throw new TRPCError({ code: "NOT_FOUND", message: "Command not found" });
       return command;
