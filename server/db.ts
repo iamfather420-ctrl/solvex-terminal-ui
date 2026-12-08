@@ -1,4 +1,4 @@
-import { and, desc, eq } from "drizzle-orm";
+import { and, desc, eq, inArray } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/mysql2";
 import mysql from "mysql2/promise";
 import { InsertUser, User, activityEvents, approvalRequests, evidence, projects, terminalCommands, users, workspaceSessions } from "../drizzle/schema";
@@ -63,66 +63,63 @@ export async function getUserByOpenId(openId: string): Promise<User | undefined>
   return result[0];
 }
 
-export async function listProjects() {
+export async function listProjects(ownerId: number) {
   const db = await getDb();
   if (!db) return [];
-  return db.select().from(projects).orderBy(desc(projects.updatedAt));
+  return db.select().from(projects).where(eq(projects.createdBy, ownerId)).orderBy(desc(projects.updatedAt));
 }
 
-export async function getProject(id: string) {
+export async function getProject(id: string, ownerId: number) {
   const db = await getDb();
   if (!db) return undefined;
-  const result = await db.select().from(projects).where(eq(projects.id, id)).limit(1);
+  const result = await db.select().from(projects).where(and(eq(projects.id, id), eq(projects.createdBy, ownerId))).limit(1);
   return result[0];
 }
 
-export async function listSessions(projectId?: string) {
+export async function listSessions(ownerId: number, projectId?: string) {
   const db = await getDb();
   if (!db) return [];
   return projectId
-    ? db.select().from(workspaceSessions).where(eq(workspaceSessions.projectId, projectId)).orderBy(desc(workspaceSessions.lastSeenAt))
-    : db.select().from(workspaceSessions).orderBy(desc(workspaceSessions.lastSeenAt));
+    ? db.select().from(workspaceSessions).where(and(eq(workspaceSessions.projectId, projectId), eq(workspaceSessions.createdBy, ownerId))).orderBy(desc(workspaceSessions.lastSeenAt))
+    : db.select().from(workspaceSessions).where(eq(workspaceSessions.createdBy, ownerId)).orderBy(desc(workspaceSessions.lastSeenAt));
 }
-
-export async function listCommands(projectId?: string) {
+export async function listCommands(projectId?: string, ownerId?: number) {
   const db = await getDb();
   if (!db) return [];
-  return projectId
-    ? db.select().from(terminalCommands).where(eq(terminalCommands.projectId, projectId)).orderBy(desc(terminalCommands.createdAt)).limit(25)
-    : db.select().from(terminalCommands).orderBy(desc(terminalCommands.createdAt)).limit(25);
+  if (projectId && ownerId !== undefined) return db.select().from(terminalCommands).where(and(eq(terminalCommands.projectId, projectId), eq(terminalCommands.requestedBy, ownerId))).orderBy(desc(terminalCommands.createdAt)).limit(25);
+  if (projectId) return db.select().from(terminalCommands).where(eq(terminalCommands.projectId, projectId)).orderBy(desc(terminalCommands.createdAt)).limit(25);
+  if (ownerId !== undefined) return db.select().from(terminalCommands).where(eq(terminalCommands.requestedBy, ownerId)).orderBy(desc(terminalCommands.createdAt)).limit(25);
+  return [];
 }
-
-export async function getCommand(id: string) {
+export async function getCommand(id: string, ownerId?: number) {
   const db = await getDb();
   if (!db) return undefined;
-  const result = await db.select().from(terminalCommands).where(eq(terminalCommands.id, id)).limit(1);
+  const result = await db.select().from(terminalCommands).where(ownerId === undefined ? eq(terminalCommands.id, id) : and(eq(terminalCommands.id, id), eq(terminalCommands.requestedBy, ownerId))).limit(1);
   return result[0];
 }
 
-export async function listApprovals(projectId?: string) {
+export async function listApprovals(ownerId: number, projectId?: string) {
   const db = await getDb();
   if (!db) return [];
   return projectId
-    ? db.select().from(approvalRequests).where(eq(approvalRequests.projectId, projectId)).orderBy(desc(approvalRequests.createdAt)).limit(20)
-    : db.select().from(approvalRequests).orderBy(desc(approvalRequests.createdAt)).limit(20);
+    ? db.select().from(approvalRequests).where(and(eq(approvalRequests.projectId, projectId), eq(approvalRequests.requestedBy, ownerId))).orderBy(desc(approvalRequests.createdAt)).limit(20)
+    : db.select().from(approvalRequests).where(eq(approvalRequests.requestedBy, ownerId)).orderBy(desc(approvalRequests.createdAt)).limit(20);
 }
-
-export async function listActivity(projectId?: string) {
+export async function listActivity(ownerId: number, projectId?: string) {
   const db = await getDb();
   if (!db) return [];
   return projectId
-    ? db.select().from(activityEvents).where(eq(activityEvents.projectId, projectId)).orderBy(desc(activityEvents.createdAt)).limit(40)
-    : db.select().from(activityEvents).orderBy(desc(activityEvents.createdAt)).limit(40);
+    ? db.select().from(activityEvents).where(and(eq(activityEvents.projectId, projectId), eq(activityEvents.actorId, ownerId))).orderBy(desc(activityEvents.createdAt)).limit(40)
+    : db.select().from(activityEvents).where(eq(activityEvents.actorId, ownerId)).orderBy(desc(activityEvents.createdAt)).limit(40);
 }
-
-export async function listEvidence(projectId?: string) {
+export async function listEvidence(ownerId: number, projectId?: string) {
   const db = await getDb();
   if (!db) return [];
-  return projectId
-    ? db.select().from(evidence).where(eq(evidence.projectId, projectId)).orderBy(desc(evidence.createdAt)).limit(20)
-    : db.select().from(evidence).orderBy(desc(evidence.createdAt)).limit(20);
+  const ownedProjects = await db.select({ id: projects.id }).from(projects).where(eq(projects.createdBy, ownerId));
+  const ids = projectId ? ownedProjects.filter(project => project.id === projectId).map(project => project.id) : ownedProjects.map(project => project.id);
+  if (!ids.length) return [];
+  return db.select().from(evidence).where(inArray(evidence.projectId, ids)).orderBy(desc(evidence.createdAt)).limit(20);
 }
-
 export async function insertActivity(values: typeof activityEvents.$inferInsert) {
   const db = await getDb();
   if (!db) return;
@@ -165,15 +162,15 @@ export async function createSession(values: typeof workspaceSessions.$inferInser
   await db.insert(workspaceSessions).values(values);
 }
 
-export async function getSession(id: string) {
+export async function getSession(id: string, ownerId?: number) {
   const db = await getDb();
   if (!db) return undefined;
-  const result = await db.select().from(workspaceSessions).where(eq(workspaceSessions.id, id)).limit(1);
+  const result = await db.select().from(workspaceSessions).where(ownerId === undefined ? eq(workspaceSessions.id, id) : and(eq(workspaceSessions.id, id), eq(workspaceSessions.createdBy, ownerId))).limit(1);
   return result[0];
 }
 
-export async function getControllingSession(projectId: string) {
-  const sessions = await listSessions(projectId);
+export async function getControllingSession(projectId: string, ownerId: number) {
+  const sessions = await listSessions(ownerId, projectId);
   return sessions.find(session => ["observing", "running", "paused", "manual"].includes(session.status));
 }
 

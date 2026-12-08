@@ -6,7 +6,7 @@ import { registerOAuthRoutes } from "./oauth";
 import { publicPlatformScript } from "./publicConfig";
 import { appRouter } from "../routers";
 import { createContext } from "./context";
-import { sdk } from "./sdk";
+import { authenticateSolvexRequest } from "./context";
 import { subscribe, interruptCommand, requestCommand } from "../terminal";
 import * as db from "../db";
 import { nanoid } from "nanoid";
@@ -17,7 +17,9 @@ import { isUsableChatCompletion } from "../openaiResponse";
 import { executeSolvexJitArtifact, inspectSolvexReadiness, retrieveSolvexEvidence, retrieveSolvexJitArtifact, runSolvexVerification } from "../solvexAdapter";
 
 async function authenticate(req: Request) {
-  return sdk.authenticateRequest(req);
+  const user = await authenticateSolvexRequest(req);
+  if (!user) throw new Error("A valid SOLVEX tenant session is required");
+  return user;
 }
 
 function jsonRpc(id: unknown, result: unknown) {
@@ -52,9 +54,9 @@ async function mcpHandler(req: Request, res: Response) {
     const name = body.params?.name as string;
     const args = body.params?.arguments ?? {};
     if (name === "workspace_status") return res.json(jsonRpc(id, { content: [{ type: "text", text: JSON.stringify({ runner: process.env.WORKSPACE_ROOT ? "configured" : "waiting", browser: "blocked", androidChatGPTDirectMcp: false }) }] }));
-    if (name === "projects_list") return res.json(jsonRpc(id, { content: [{ type: "text", text: JSON.stringify(await db.listProjects()) }] }));
     const owner = process.env.MANUS_OWNER_OPEN_ID ? await db.getUserByOpenId(process.env.MANUS_OWNER_OPEN_ID) : undefined;
     const actorId = owner?.id ?? 0;
+    if (name === "projects_list") return res.json(jsonRpc(id, { content: [{ type: "text", text: JSON.stringify(await db.listProjects(actorId)) }] }));
     if (name === "terminal_request") {
       const result = await requestCommand({ projectId: String(args.projectId), command: String(args.command), cwd: args.cwd ? String(args.cwd) : ".", requestedBy: actorId });
       return res.json(jsonRpc(id, { content: [{ type: "text", text: JSON.stringify(result) }] }));
@@ -63,7 +65,7 @@ async function mcpHandler(req: Request, res: Response) {
       const result = await interruptCommand(String(args.commandId), actorId);
       return res.json(jsonRpc(id, { content: [{ type: "text", text: JSON.stringify(result) }] }));
     }
-    if (name === "activity_list") return res.json(jsonRpc(id, { content: [{ type: "text", text: JSON.stringify(await db.listActivity(args.projectId ? String(args.projectId) : undefined)) }] }));
+    if (name === "activity_list") return res.json(jsonRpc(id, { content: [{ type: "text", text: JSON.stringify(await db.listActivity(actorId, args.projectId ? String(args.projectId) : undefined)) }] }));
     if (name === "solvex_readiness") {
       const result = await inspectSolvexReadiness();
       await db.insertActivity({ id: nanoid(12), kind: "integration", title: "SOLVEX readiness inspected", detail: "Read the configured SOLVEX readiness endpoint", actorId });
@@ -139,8 +141,9 @@ export async function createApp(server: ReturnType<typeof createServer> = create
   app.get("/api/platform/config.js", (_req, res) => res.set("Cache-Control", "no-store").type("application/javascript").send(publicPlatformScript()));
   registerStorageProxy(app);
   app.get("/api/terminal/stream/:id", async (req, res) => {
-    try { await authenticate(req); } catch { return res.status(401).end(); }
-    const command = await db.getCommand(req.params.id);
+    let user: Awaited<ReturnType<typeof authenticate>>;
+    try { user = await authenticate(req); } catch { return res.status(401).end(); }
+    const command = await db.getCommand(req.params.id, user.id);
     if (!command) return res.status(404).end();
     res.setHeader("Content-Type", "text/event-stream");
     res.setHeader("Cache-Control", "no-cache");
@@ -152,7 +155,7 @@ export async function createApp(server: ReturnType<typeof createServer> = create
     req.on("close", () => { clearInterval(heartbeat); unsubscribe(); });
   });
   app.post("/api/terminal/:id/interrupt", async (req, res) => {
-    try { const user = await authenticate(req); return res.json(await interruptCommand(req.params.id, user.id)); }
+    try { const user = await authenticate(req); const command = await db.getCommand(req.params.id, user.id); if (!command) return res.status(404).json({ error: "Command not found" }); return res.json(await interruptCommand(req.params.id, user.id)); }
     catch (error) { return res.status(401).json({ error: error instanceof Error ? error.message : "Interrupt rejected" }); }
   });
   app.post("/api/mcp", mcpHandler);
