@@ -1,161 +1,110 @@
 import { useEffect, useState } from "react";
-import { AlertTriangle, ArrowUpRight, FileCode2, LockKeyhole, ShieldCheck } from "lucide-react";
+import { AlertTriangle, LockKeyhole, ShieldCheck } from "lucide-react";
 
-type EngineResult = {
-  artifact?: { artifactId?: string; problemId?: string; sha256?: string; source?: string; productionAuthorized?: false };
-  engine?: Record<string, unknown>;
-  solution?: Record<string, unknown>;
-  status?: string;
-  proofTerminal?: Record<string, unknown>;
-  independentVerifier?: Record<string, unknown>;
-};
+type TenantSession = { user?: { email?: string }; tenant?: { user_id?: string; tenant_id?: string; role?: string; email?: string } };
+type Problem = { id: string; title: string; status: string; created_at: string };
 
-function pretty(value: unknown) {
-  return JSON.stringify(value ?? {}, null, 2);
-}
-
-export function SolvexProblemIntake({ isAdmin }: { isAdmin: boolean }) {
+export function SolvexProblemIntake() {
+  const [session, setSession] = useState<TenantSession | null>(null);
+  const [loading, setLoading] = useState(true);
+  const [problems, setProblems] = useState<Problem[]>([]);
   const [title, setTitle] = useState("");
-  const [category, setCategory] = useState("Enterprise / B2B");
+  const [industry, setIndustry] = useState("");
   const [description, setDescription] = useState("");
   const [constraints, setConstraints] = useState("");
-  const [desiredOutcomes, setDesiredOutcomes] = useState("");
-  const [result, setResult] = useState<EngineResult | null>(null);
   const [error, setError] = useState("");
+  const [notice, setNotice] = useState("");
   const [busy, setBusy] = useState(false);
-  const [engineReady, setEngineReady] = useState<"checking" | "ready" | "blocked">("checking");
-  const [engineDetail, setEngineDetail] = useState("Checking the configured Kinetic endpoint…");
 
-  useEffect(() => {
-    if (!isAdmin) {
-      setEngineReady("blocked");
-      setEngineDetail("Terminal administrator access is required.");
-      return;
-    }
-    let cancelled = false;
-    fetch("/api/agent/run", {
-      method: "POST",
-      credentials: "include",
-      headers: { "content-type": "application/json" },
-      body: JSON.stringify({ solvexOperation: "readiness" }),
-    }).then(async response => {
-      const payload = await response.json() as { result?: { status?: string; reason?: string }; error?: string; detail?: string };
-      if (!response.ok) throw new Error(payload.detail || payload.error || `Readiness request failed (HTTP ${response.status})`);
-      if (payload.result?.status !== "ready") throw new Error(payload.result?.reason || "Kinetic service did not report ready.");
-      if (!cancelled) {
-        setEngineReady("ready");
-        setEngineDetail("Kinetic readiness endpoint reports ready.");
-      }
-    }).catch(cause => {
-      if (!cancelled) {
-        setEngineReady("blocked");
-        setEngineDetail(cause instanceof Error ? cause.message : "Kinetic readiness could not be confirmed.");
-      }
-    });
-    return () => { cancelled = true; };
-  }, [isAdmin]);
+  async function load() {
+    setLoading(true); setError("");
+    try {
+      const response = await fetch("/api/auth/tenant-session", { credentials: "include", cache: "no-store" });
+      if (!response.ok) { setSession(null); setProblems([]); return; }
+      const identity = await response.json() as TenantSession;
+      if (!identity.tenant?.tenant_id || !identity.tenant?.user_id) throw new Error("Verified tenant claims were not returned.");
+      setSession(identity);
+      const [ready, list] = await Promise.all([
+        fetch("/api/enterprise/readyz", { credentials: "include", cache: "no-store" }),
+        fetch("/api/enterprise/problems?limit=20", { credentials: "include", cache: "no-store" }),
+      ]);
+      if (!ready.ok) throw new Error("Enterprise database readiness is not confirmed.");
+      const readyBody = await ready.json() as { status?: string };
+      if (readyBody.status !== "ready") throw new Error("Enterprise persistence is not ready; intake remains blocked.");
+      if (!list.ok) throw new Error("Tenant-scoped problem history could not be read.");
+      const listBody = await list.json() as { problems?: Problem[] };
+      setProblems(Array.isArray(listBody.problems) ? listBody.problems : []);
+    } catch (cause) {
+      setError(cause instanceof Error ? cause.message : "Enterprise session check failed.");
+    } finally { setLoading(false); }
+  }
+
+  useEffect(() => { void load(); }, []);
 
   const submit = async (event: React.FormEvent) => {
-    event.preventDefault();
-    if (!isAdmin || engineReady !== "ready") return;
-    if (!title.trim() || !description.trim()) {
-      setError("A problem title and description are required.");
-      return;
-    }
-    setBusy(true);
-    setError("");
-    setResult(null);
+    event.preventDefault(); setBusy(true); setError(""); setNotice("");
     try {
-      const response = await fetch("/api/agent/run", {
-        method: "POST",
-        credentials: "include",
+      const response = await fetch("/api/enterprise/problems", {
+        method: "POST", credentials: "include",
         headers: { "content-type": "application/json" },
         body: JSON.stringify({
-          solvexOperation: "retrieve_jit",
-          input: {
-            title: title.trim(),
-            category: category.trim(),
-            description: description.trim(),
-            constraints: constraints.split("\n").map(value => value.trim()).filter(Boolean),
-            desiredOutcomes: desiredOutcomes.split("\n").map(value => value.trim()).filter(Boolean),
-          },
+          title: title.trim(), industry: industry.trim(), description: description.trim(),
+          constraints: constraints.split("\n").map(value => value.trim()).filter(Boolean),
         }),
       });
-      const payload = await response.json() as { result?: EngineResult; error?: string; detail?: string };
-      if (!response.ok) throw new Error(payload.detail || payload.error || `SOLVEX request failed (HTTP ${response.status})`);
-      if (!payload.result?.artifact?.sha256 || !payload.result.solution) {
-        throw new Error("SOLVEX returned an incomplete candidate; no result was accepted.");
-      }
-      setResult(payload.result);
-    } catch (cause) {
-      setError(cause instanceof Error ? cause.message : "SOLVEX request failed.");
-    } finally {
-      setBusy(false);
-    }
+      const payload = await response.json() as { state?: string; problem?: Problem; message?: string };
+      if (!response.ok || payload.state !== "PERSISTED_PENDING_REVIEW") throw new Error(payload.message || payload.state || "Problem submission was not confirmed.");
+      setNotice(`Persisted under verified tenant. Problem ID: ${payload.problem?.id ?? "confirmed"} — awaiting authorized human review. No solution job has been started.`);
+      setTitle(""); setIndustry(""); setDescription(""); setConstraints("");
+      await load();
+    } catch (cause) { setError(cause instanceof Error ? cause.message : "Submission failed."); }
+    finally { setBusy(false); }
   };
 
-  return (
-    <section className="panel solvex-intake-panel" id="solvex-intake" style={{ marginBottom: 22 }}>
-      <div className="panel-topline">
-        <div className="panel-title"><span className="panel-index">00</span><ShieldCheck size={16} /><span>INFINITE SPACE SOLUTION ENGINE</span></div>
-        <span className={isAdmin ? "status-text status-configured" : "status-text status-blocked"}>{isAdmin ? "OPERATOR ACCESS" : "ACCESS BLOCKED"}</span>
+  const role = session?.tenant?.role?.toUpperCase() ?? "";
+  const canSubmit = Boolean(session && ["OWNER", "ADMIN", "CUSTOMER", "VERIFIER"].includes(role));
+
+  return <section className="panel solvex-intake-panel" id="solvex-intake" style={{ marginBottom: 22 }}>
+    <div className="panel-topline">
+      <div className="panel-title"><span className="panel-index">00</span><ShieldCheck size={16} /><span>INFINITE SPACE SOLUTION ENGINE</span></div>
+      <span className={session ? "status-text status-configured" : "status-text status-blocked"}>{session ? "VERIFIED TENANT SESSION" : "SIGN-IN REQUIRED"}</span>
+    </div>
+    <div style={{ padding: "18px 20px 20px" }}>
+      <div className="eyebrow">ENTERPRISE OIDC · TENANT-SCOPED INTAKE</div>
+      <h2 style={{ margin: "8px 0", fontSize: 22 }}>Submit a real business problem</h2>
+      <p className="lede" style={{ marginBottom: 14 }}>Your identity and active tenant membership are verified by the existing SOLVEX enterprise OIDC service. Problems are persisted before human review; intake does not itself authorize generation, execution, or release.</p>
+      {!session && !loading && <a className="button button-primary" href="/api/login?returnTo=%2F"><LockKeyhole size={14} /> Continue with SOLVEX enterprise sign-in</a>}
+      {loading && <p className="status-text">Checking enterprise identity and tenant access…</p>}
+      {session && <div style={{ padding: 12, border: "1px solid var(--border, #343a40)", borderRadius: 8, marginBottom: 14, fontSize: 12 }}>
+        <div>Identity: {session.tenant?.email ?? session.user?.email ?? "verified"}</div>
+        <div>Role: {role}</div><div>Tenant: <code>{session.tenant?.tenant_id}</code></div>
+      </div>}
+      <div style={{ display: "flex", gap: 9, alignItems: "flex-start", padding: 12, border: "1px solid var(--border, #343a40)", borderRadius: 8, marginBottom: 16 }}>
+        <AlertTriangle size={16} style={{ flexShrink: 0, marginTop: 2 }} />
+        <p style={{ margin: 0, fontSize: 12, lineHeight: 1.5 }}>A submitted problem is not yet a solution. An authorized OWNER or ADMIN must review it; solution-job creation, independent verification, factual evidence, and release remain separate controls.</p>
       </div>
-      <div style={{ padding: "18px 20px 20px" }}>
-        <div className="eyebrow">REAL PROBLEM INTAKE · KINETIC ENGINE</div>
-        <h2 style={{ margin: "8px 0", fontSize: 22 }}>Submit an enterprise problem</h2>
-        <p className="lede" style={{ marginBottom: 14 }}>The connected Kinetic service returns a problem-specific solution candidate and hash-validated JIT artifact. No production execution or release is authorized.</p>
-        <div style={{ display: "flex", gap: 9, alignItems: "flex-start", padding: 12, border: "1px solid var(--border, #343a40)", borderRadius: 8, marginBottom: 16 }}>
-          <AlertTriangle size={16} style={{ flexShrink: 0, marginTop: 2 }} />
-          <p style={{ margin: 0, fontSize: 12, lineHeight: 1.5 }}>Operator sandbox only. The current node-free Kinetic path uses an unspecified tenant when no trusted tenant claim is present, keeps receipts in process memory, and does not establish factual verification or customer evidence. Do not submit confidential customer data here. Enterprise OIDC tenant binding and durable evidence must be connected before customer use.</p>
-        </div>
-        {!isAdmin ? (
-          <p className="status-text status-blocked"><LockKeyhole size={13} /> Sign in with a terminal administrator account to use the operator intake.</p>
-        ) : (
-          <form onSubmit={submit} style={{ display: "grid", gap: 10 }}>
-            <label style={{ display: "grid", gap: 5, fontSize: 12 }}>Problem title
-              <input value={title} onChange={event => setTitle(event.target.value)} maxLength={300} required placeholder="What business problem needs solving?" style={{ width: "100%", padding: 11, borderRadius: 6, border: "1px solid var(--border, #343a40)", background: "var(--surface, #11151a)", color: "inherit" }} />
-            </label>
-            <label style={{ display: "grid", gap: 5, fontSize: 12 }}>Category
-              <input value={category} onChange={event => setCategory(event.target.value)} maxLength={80} style={{ width: "100%", padding: 11, borderRadius: 6, border: "1px solid var(--border, #343a40)", background: "var(--surface, #11151a)", color: "inherit" }} />
-            </label>
-            <label style={{ display: "grid", gap: 5, fontSize: 12 }}>Problem description
-              <textarea value={description} onChange={event => setDescription(event.target.value)} maxLength={12000} required rows={5} placeholder="Describe the current state, symptoms, affected systems, and what is not working…" style={{ width: "100%", padding: 11, borderRadius: 6, border: "1px solid var(--border, #343a40)", background: "var(--surface, #11151a)", color: "inherit", resize: "vertical" }} />
-            </label>
-            <label style={{ display: "grid", gap: 5, fontSize: 12 }}>Constraints (one per line)
-              <textarea value={constraints} onChange={event => setConstraints(event.target.value)} rows={2} placeholder="Budget, compliance, integration, timing…" style={{ width: "100%", padding: 11, borderRadius: 6, border: "1px solid var(--border, #343a40)", background: "var(--surface, #11151a)", color: "inherit", resize: "vertical" }} />
-            </label>
-            <label style={{ display: "grid", gap: 5, fontSize: 12 }}>Desired outcomes (one per line)
-              <textarea value={desiredOutcomes} onChange={event => setDesiredOutcomes(event.target.value)} rows={2} placeholder="What measurable result should the solution achieve?" style={{ width: "100%", padding: 11, borderRadius: 6, border: "1px solid var(--border, #343a40)", background: "var(--surface, #11151a)", color: "inherit", resize: "vertical" }} />
-            </label>
-            <div style={{ display: "flex", justifyContent: "flex-end" }}>
-              <button className="button button-primary" type="submit" disabled={busy || !title.trim() || !description.trim()}>{busy ? "Running Kinetic…" : <>Run SOLVEX candidate <ArrowUpRight size={14} /></>}</button>
-            </div>
-          </form>
-        )}
-        {error && <p className="status-text status-blocked" role="alert" style={{ marginTop: 12 }}>{error}</p>}
-        {result && (
-          <div style={{ marginTop: 20, display: "grid", gap: 12 }}>
-            <div style={{ padding: 12, border: "1px solid var(--border, #343a40)", borderRadius: 8 }}>
-              <div className="eyebrow">ENGINE RESPONSE</div>
-              <strong>{result.status || "CANDIDATE RETURNED"}</strong>
-              <p style={{ margin: "6px 0 0", fontSize: 12 }}>Problem: {result.artifact?.problemId || "not supplied"} · Artifact: {result.artifact?.artifactId || "not supplied"}</p>
-              <p style={{ margin: "6px 0 0", fontSize: 12, overflowWrap: "anywhere" }}>SHA-256: {result.artifact?.sha256}</p>
-            </div>
-            <div>
-              <div className="panel-title"><FileCode2 size={15} /><span>SOLUTION CANDIDATE</span></div>
-              <pre style={{ whiteSpace: "pre-wrap", overflowWrap: "anywhere", maxHeight: 420, overflow: "auto", padding: 12, borderRadius: 8, background: "var(--surface, #11151a)", fontSize: 12 }}>{pretty(result.solution)}</pre>
-            </div>
-            <div>
-              <div className="panel-title"><FileCode2 size={15} /><span>GENERATED JIT ARTIFACT</span></div>
-              <pre style={{ whiteSpace: "pre-wrap", overflowWrap: "anywhere", maxHeight: 320, overflow: "auto", padding: 12, borderRadius: 8, background: "var(--surface, #11151a)", fontSize: 11 }}>{result.artifact?.source || "No source returned"}</pre>
-            </div>
-            <div>
-              <div className="panel-title"><ShieldCheck size={15} /><span>VERIFICATION & RELEASE BOUNDARY</span></div>
-              <pre style={{ whiteSpace: "pre-wrap", overflowWrap: "anywhere", maxHeight: 280, overflow: "auto", padding: 12, borderRadius: 8, background: "var(--surface, #11151a)", fontSize: 11 }}>{pretty({ verification: result.engine?.verification, authorization: result.engine?.authorization, persistence: result.engine?.persistence, proofTerminal: result.proofTerminal, independentVerifier: result.independentVerifier })}</pre>
-            </div>
-          </div>
-        )}
-      </div>
-    </section>
-  );
+      {session && canSubmit && <form onSubmit={submit} style={{ display: "grid", gap: 10 }}>
+        <label style={{ display: "grid", gap: 5, fontSize: 12 }}>Problem title
+          <input required maxLength={160} value={title} onChange={event => setTitle(event.target.value)} placeholder="What business problem needs solving?" />
+        </label>
+        <label style={{ display: "grid", gap: 5, fontSize: 12 }}>Industry
+          <input required maxLength={120} value={industry} onChange={event => setIndustry(event.target.value)} placeholder="Manufacturing, logistics, financial services…" />
+        </label>
+        <label style={{ display: "grid", gap: 5, fontSize: 12 }}>Problem description
+          <textarea required minLength={20} maxLength={20000} rows={5} value={description} onChange={event => setDescription(event.target.value)} placeholder="Describe the situation, affected systems, constraints and desired outcome…" />
+        </label>
+        <label style={{ display: "grid", gap: 5, fontSize: 12 }}>Constraints (one per line)
+          <textarea maxLength={12000} rows={3} value={constraints} onChange={event => setConstraints(event.target.value)} placeholder="Budget, compliance, timing, integrations…" />
+        </label>
+        <button className="button button-primary" type="submit" disabled={busy || !title.trim() || !industry.trim() || description.trim().length < 20}>{busy ? "Persisting securely…" : "Submit problem for human review"}</button>
+      </form>}
+      {session && <div style={{ marginTop: 16 }}>
+        <div className="panel-title">TENANT-SCOPED PROBLEM RECORDS</div>
+        {problems.length ? problems.map(problem => <div key={problem.id} style={{ padding: 10, borderBottom: "1px solid var(--border, #343a40)", fontSize: 12 }}><strong>{problem.title}</strong><div>{problem.status} · {problem.id}</div></div>) : <p className="status-text">No persisted problems returned for this tenant.</p>}
+      </div>}
+      {error && <p className="status-text status-blocked" role="alert" style={{ marginTop: 12 }}>{error}</p>}
+      {notice && <p className="status-text status-configured" role="status" style={{ marginTop: 12 }}>{notice}</p>}
+      {session && <a href="/api/logout" style={{ display: "inline-block", marginTop: 12 }}>Sign out of enterprise session</a>}
+    </div>
+  </section>;
 }
