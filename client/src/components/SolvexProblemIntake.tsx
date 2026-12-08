@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { AlertTriangle, ArrowUpRight, FileCode2, LockKeyhole, ShieldCheck } from "lucide-react";
 
 type EngineResult = {
@@ -23,10 +23,41 @@ export function SolvexProblemIntake({ isAdmin }: { isAdmin: boolean }) {
   const [result, setResult] = useState<EngineResult | null>(null);
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
+  const [engineReady, setEngineReady] = useState<"checking" | "ready" | "blocked">("checking");
+  const [engineDetail, setEngineDetail] = useState("Checking the configured Kinetic endpoint…");
+
+  useEffect(() => {
+    if (!isAdmin) {
+      setEngineReady("blocked");
+      setEngineDetail("Terminal administrator access is required.");
+      return;
+    }
+    let cancelled = false;
+    fetch("/api/agent/run", {
+      method: "POST",
+      credentials: "include",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ solvexOperation: "readiness" }),
+    }).then(async response => {
+      const payload = await response.json() as { result?: { status?: string; reason?: string }; error?: string; detail?: string };
+      if (!response.ok) throw new Error(payload.detail || payload.error || `Readiness request failed (HTTP ${response.status})`);
+      if (payload.result?.status !== "ready") throw new Error(payload.result?.reason || "Kinetic service did not report ready.");
+      if (!cancelled) {
+        setEngineReady("ready");
+        setEngineDetail("Kinetic readiness endpoint reports ready.");
+      }
+    }).catch(cause => {
+      if (!cancelled) {
+        setEngineReady("blocked");
+        setEngineDetail(cause instanceof Error ? cause.message : "Kinetic readiness could not be confirmed.");
+      }
+    });
+    return () => { cancelled = true; };
+  }, [isAdmin]);
 
   const submit = async (event: React.FormEvent) => {
     event.preventDefault();
-    if (!isAdmin) return;
+    if (!isAdmin || engineReady !== "ready") return;
     if (!title.trim() || !description.trim()) {
       setError("A problem title and description are required.");
       return;
