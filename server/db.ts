@@ -84,7 +84,7 @@ export async function listSessions(ownerId: number, projectId?: string) {
     : db.select().from(workspaceSessions).orderBy(desc(workspaceSessions.lastSeenAt));
 }
 
-export async function listCommands(ownerId: number, projectId?: string) {
+export async function listCommands(projectId?: string, ownerId?: number) {
   const db = await getDb();
   if (!db) return [];
   return projectId
@@ -92,10 +92,10 @@ export async function listCommands(ownerId: number, projectId?: string) {
     : db.select().from(terminalCommands).orderBy(desc(terminalCommands.createdAt)).limit(25);
 }
 
-export async function getCommand(id: string, ownerId: number) {
+export async function getCommand(id: string, ownerId?: number) {
   const db = await getDb();
   if (!db) return undefined;
-  const result = await db.select().from(terminalCommands).where(and(eq(terminalCommands.id, id), eq(terminalCommands.requestedBy, ownerId))).limit(1);
+  const result = await db.select().from(terminalCommands).where(ownerId === undefined ? eq(terminalCommands.id, id) : and(eq(terminalCommands.id, id), eq(terminalCommands.requestedBy, ownerId))).limit(1);
   return result[0];
 }
 
