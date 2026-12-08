@@ -51,7 +51,7 @@ export const appRouter = router({
   }),
   terminal: router({
     request: protectedProcedure.input(z.object({ projectId: z.string().min(1), sessionId: z.string().optional(), command: z.string().min(1).max(2000), cwd: z.string().max(512).optional() })).mutation(async ({ ctx, input }) => {
-      if (!(await db.getProject(input.projectId))) throw new TRPCError({ code: "NOT_FOUND", message: "Project not found" });
+      if (!(await db.getProject(input.projectId, ctx.user.id))) throw new TRPCError({ code: "NOT_FOUND", message: "Project not found" });
       try { return await requestCommand({ ...input, sessionId: input.sessionId ?? (await db.getControllingSession(input.projectId, ctx.user.id))?.id, requestedBy: ctx.user.id }); }
       catch (error) { throw new TRPCError({ code: "PRECONDITION_FAILED", message: error instanceof Error ? error.message : "Command rejected" }); }
     }),
@@ -66,7 +66,7 @@ export const appRouter = router({
     }),
   }),
   approvals: router({
-    list: protectedProcedure.query(() => db.listApprovals()),
+    list: protectedProcedure.query(({ ctx }) => db.listApprovals(ctx.user.id)),
     decide: protectedProcedure.input(z.object({ id: z.string().min(1), decision: z.enum(["approved", "rejected"]), reason: z.string().max(500).optional() })).mutation(async ({ ctx, input }) => {
       const approvals = await db.listApprovals(ctx.user.id);
       const approval = approvals.find(item => item.id === input.id);
