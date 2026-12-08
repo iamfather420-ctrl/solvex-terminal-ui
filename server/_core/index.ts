@@ -132,9 +132,8 @@ async function agentHandler(req: Request, res: Response) {
   return res.json({ path: "openai-api", provider: "OpenAI-compatible chat completions", response: payload });
 }
 
-async function startServer() {
+export async function createApp(server: ReturnType<typeof createServer> = createServer()) {
   const app = express();
-  const server = createServer(app);
   app.use(express.json({ limit: "50mb" }));
   app.use(express.urlencoded({ limit: "50mb", extended: true }));
   app.get("/api/health", (_req, res) => res.json({ status: "ok", service: "shared-workspace", runner: process.env.WORKSPACE_ROOT ? "configured" : "waiting" }));
@@ -161,7 +160,14 @@ async function startServer() {
   app.post("/api/agent/run", agentHandler);
   registerOAuthRoutes(app);
   app.use("/api/trpc", createExpressMiddleware({ router: appRouter, createContext }));
-  if (process.env.NODE_ENV === "development") await setupVite(app, server); else serveStatic(app);
+  if (process.env.NODE_ENV === "development") await setupVite(app, server);
+  else if (process.env.VERCEL !== "1") serveStatic(app);
+  return app;
+}
+
+async function startServer() {
+  const server = createServer();
+  const app = await createApp(server);
   const port = Number(process.env.PORT || "3000");
   if (!Number.isInteger(port) || port < 1 || port > 65535) throw new Error("Invalid PORT");
   server.on("error", error => { console.error("Server failed:", error.message); process.exit(1); });
@@ -170,4 +176,6 @@ async function startServer() {
   if (process.env.RUN_LLM_INTEGRATION_SUITE === "1") void runLlmIntegrationSuite();
 }
 
-startServer().catch(error => { console.error(error); process.exit(1); });
+if (process.env.VERCEL !== "1") {
+  startServer().catch(error => { console.error(error); process.exit(1); });
+}
