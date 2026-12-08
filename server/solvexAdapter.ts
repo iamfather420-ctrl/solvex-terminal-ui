@@ -80,9 +80,26 @@ export async function inspectSolvexReadiness() {
 }
 
 /** Generation/retrieval only. It does not authorize production or publish anything. */
-export async function retrieveSolvexJitArtifact(input: SolvexProblemInput): Promise<{ artifact: SolvexJitArtifact; engine: Record<string, unknown> }> {
+export async function retrieveSolvexJitArtifact(input: SolvexProblemInput): Promise<{
+  artifact: SolvexJitArtifact;
+  engine: Record<string, unknown>;
+  solution: Record<string, unknown>;
+  status: string;
+  proofTerminal: Record<string, unknown>;
+  independentVerifier: Record<string, unknown>;
+}> {
   const body = await request("/kinetic/solve-node-free", { method: "POST", body: JSON.stringify(input) });
-  return { artifact: asArtifact(body), engine: body.universalEngine && typeof body.universalEngine === "object" ? body.universalEngine as Record<string, unknown> : {} };
+  const object = (value: unknown): Record<string, unknown> =>
+    value && typeof value === "object" && !Array.isArray(value) ? value as Record<string, unknown> : {};
+  const status = typeof body.status === "string" ? body.status : "UNKNOWN";
+  return {
+    artifact: asArtifact(body),
+    engine: object(body.universalEngine),
+    solution: object(body.solution),
+    status,
+    proofTerminal: object(body.jitProofTerminal),
+    independentVerifier: object(body.independentVerifier),
+  };
 }
 
 /** Exact-artifact execution only. The Full-Build route recomputes the digest. */
