@@ -6,7 +6,6 @@ import { registerOAuthRoutes } from "./oauth";
 import { publicPlatformScript } from "./publicConfig";
 import { appRouter } from "../routers";
 import { createContext } from "./context";
-import { serveStatic, setupVite } from "./vite";
 import { sdk } from "./sdk";
 import { subscribe, interruptCommand, requestCommand } from "../terminal";
 import * as db from "../db";
@@ -160,8 +159,13 @@ export async function createApp(server: ReturnType<typeof createServer> = create
   app.post("/api/agent/run", agentHandler);
   registerOAuthRoutes(app);
   app.use("/api/trpc", createExpressMiddleware({ router: appRouter, createContext }));
-  if (process.env.NODE_ENV === "development") await setupVite(app, server);
-  else if (process.env.VERCEL !== "1") serveStatic(app);
+  if (process.env.NODE_ENV === "development") {
+    const { setupVite } = await import("./vite");
+    await setupVite(app, server);
+  } else if (process.env.VERCEL !== "1") {
+    const { serveStatic } = await import("./vite");
+    serveStatic(app);
+  }
   return app;
 }
 
