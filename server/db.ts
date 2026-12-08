@@ -1,0 +1,186 @@
+import { and, desc, eq } from "drizzle-orm";
+import { drizzle } from "drizzle-orm/mysql2";
+import mysql from "mysql2/promise";
+import { InsertUser, User, activityEvents, approvalRequests, evidence, projects, terminalCommands, users, workspaceSessions } from "../drizzle/schema";
+import { ENV } from './_core/env';
+
+const IDLE_TIMEOUT_MS = 240_000;
+const CONNECTION_LOST_CODES = new Set(["PROTOCOL_CONNECTION_LOST", "ECONNRESET", "EPIPE"]);
+
+function isConnectionLost(error: unknown): boolean {
+  const code = (error as { code?: unknown } | null)?.code;
+  return typeof code === "string" && CONNECTION_LOST_CODES.has(code);
+}
+
+function isReadStatement(query: unknown): boolean {
+  const sql = typeof query === "string" ? query : (query as { sql?: unknown } | null)?.sql;
+  return typeof sql === "string" && /^\s*(select|show)\b/i.test(sql);
+}
+
+function createDb(uri: string) {
+  const pool = mysql.createPool({ uri, connectionLimit: 10, maxIdle: 5, idleTimeout: IDLE_TIMEOUT_MS });
+  for (const method of ["query", "execute"] as const) {
+    const run = pool[method].bind(pool) as (...args: unknown[]) => Promise<unknown>;
+    const runWithRetry = async (...args: unknown[]) => {
+      try { return await run(...args); }
+      catch (error) { if (!isReadStatement(args[0]) || !isConnectionLost(error)) throw error; return run(...args); }
+    };
+    Object.assign(pool, { [method]: runWithRetry });
+  }
+  return drizzle(pool);
+}
+
+let _db: ReturnType<typeof createDb> | null = null;
+export async function getDb() {
+  if (!_db && process.env.DATABASE_URL) {
+    try { _db = createDb(process.env.DATABASE_URL); }
+    catch (error) { console.warn("[Database] Failed to connect:", error); _db = null; }
+  }
+  return _db;
+}
+
+export async function upsertUser(user: InsertUser): Promise<void> {
+  if (!user.openId) throw new Error("User openId is required for upsert");
+  const db = await getDb();
+  if (!db) throw new Error("Database is not available");
+  const values: InsertUser = { openId: user.openId };
+  const updateSet: Record<string, unknown> = {};
+  for (const field of ["name", "email", "loginMethod"] as const) {
+    if (user[field] !== undefined) { values[field] = user[field] ?? null; updateSet[field] = user[field] ?? null; }
+  }
+  if (user.lastSignedIn !== undefined) { values.lastSignedIn = user.lastSignedIn; updateSet.lastSignedIn = user.lastSignedIn; }
+  if (user.role !== undefined) { values.role = user.role; updateSet.role = user.role; }
+  else if (user.openId === ENV.ownerOpenId) { values.role = 'admin'; updateSet.role = 'admin'; }
+  values.lastSignedIn ??= new Date();
+  if (Object.keys(updateSet).length === 0) updateSet.lastSignedIn = new Date();
+  await db.insert(users).values(values).onDuplicateKeyUpdate({ set: updateSet });
+}
+
+export async function getUserByOpenId(openId: string): Promise<User | undefined> {
+  const db = await getDb();
+  if (!db) return undefined;
+  const result = await db.select().from(users).where(eq(users.openId, openId)).limit(1);
+  return result[0];
+}
+
+export async function listProjects() {
+  const db = await getDb();
+  if (!db) return [];
+  return db.select().from(projects).orderBy(desc(projects.updatedAt));
+}
+
+export async function getProject(id: string) {
+  const db = await getDb();
+  if (!db) return undefined;
+  const result = await db.select().from(projects).where(eq(projects.id, id)).limit(1);
+  return result[0];
+}
+
+export async function listSessions(projectId?: string) {
+  const db = await getDb();
+  if (!db) return [];
+  return projectId
+    ? db.select().from(workspaceSessions).where(eq(workspaceSessions.projectId, projectId)).orderBy(desc(workspaceSessions.lastSeenAt))
+    : db.select().from(workspaceSessions).orderBy(desc(workspaceSessions.lastSeenAt));
+}
+
+export async function listCommands(projectId?: string) {
+  const db = await getDb();
+  if (!db) return [];
+  return projectId
+    ? db.select().from(terminalCommands).where(eq(terminalCommands.projectId, projectId)).orderBy(desc(terminalCommands.createdAt)).limit(25)
+    : db.select().from(terminalCommands).orderBy(desc(terminalCommands.createdAt)).limit(25);
+}
+
+export async function getCommand(id: string) {
+  const db = await getDb();
+  if (!db) return undefined;
+  const result = await db.select().from(terminalCommands).where(eq(terminalCommands.id, id)).limit(1);
+  return result[0];
+}
+
+export async function listApprovals(projectId?: string) {
+  const db = await getDb();
+  if (!db) return [];
+  return projectId
+    ? db.select().from(approvalRequests).where(eq(approvalRequests.projectId, projectId)).orderBy(desc(approvalRequests.createdAt)).limit(20)
+    : db.select().from(approvalRequests).orderBy(desc(approvalRequests.createdAt)).limit(20);
+}
+
+export async function listActivity(projectId?: string) {
+  const db = await getDb();
+  if (!db) return [];
+  return projectId
+    ? db.select().from(activityEvents).where(eq(activityEvents.projectId, projectId)).orderBy(desc(activityEvents.createdAt)).limit(40)
+    : db.select().from(activityEvents).orderBy(desc(activityEvents.createdAt)).limit(40);
+}
+
+export async function listEvidence(projectId?: string) {
+  const db = await getDb();
+  if (!db) return [];
+  return projectId
+    ? db.select().from(evidence).where(eq(evidence.projectId, projectId)).orderBy(desc(evidence.createdAt)).limit(20)
+    : db.select().from(evidence).orderBy(desc(evidence.createdAt)).limit(20);
+}
+
+export async function insertActivity(values: typeof activityEvents.$inferInsert) {
+  const db = await getDb();
+  if (!db) return;
+  await db.insert(activityEvents).values(values);
+}
+
+export async function insertCommand(values: typeof terminalCommands.$inferInsert) {
+  const db = await getDb();
+  if (!db) throw new Error("Database is not available");
+  await db.insert(terminalCommands).values(values);
+}
+
+export async function updateCommand(id: string, values: Partial<typeof terminalCommands.$inferInsert>) {
+  const db = await getDb();
+  if (!db) return;
+  await db.update(terminalCommands).set(values).where(eq(terminalCommands.id, id));
+}
+
+export async function insertApproval(values: typeof approvalRequests.$inferInsert) {
+  const db = await getDb();
+  if (!db) throw new Error("Database is not available");
+  await db.insert(approvalRequests).values(values);
+}
+
+export async function updateApproval(id: string, values: Partial<typeof approvalRequests.$inferInsert>) {
+  const db = await getDb();
+  if (!db) return;
+  await db.update(approvalRequests).set(values).where(eq(approvalRequests.id, id));
+}
+
+export async function createProject(values: typeof projects.$inferInsert) {
+  const db = await getDb();
+  if (!db) throw new Error("Database is not available");
+  await db.insert(projects).values(values);
+}
+
+export async function createSession(values: typeof workspaceSessions.$inferInsert) {
+  const db = await getDb();
+  if (!db) throw new Error("Database is not available");
+  await db.insert(workspaceSessions).values(values);
+}
+
+export async function getSession(id: string) {
+  const db = await getDb();
+  if (!db) return undefined;
+  const result = await db.select().from(workspaceSessions).where(eq(workspaceSessions.id, id)).limit(1);
+  return result[0];
+}
+
+export async function getControllingSession(projectId: string) {
+  const sessions = await listSessions(projectId);
+  return sessions.find(session => ["observing", "running", "paused", "manual"].includes(session.status));
+}
+
+export async function updateSession(id: string, values: Partial<typeof workspaceSessions.$inferInsert>) {
+  const db = await getDb();
+  if (!db) return;
+  await db.update(workspaceSessions).set(values).where(eq(workspaceSessions.id, id));
+}
+
+export { activityEvents, approvalRequests, evidence, projects, terminalCommands, users, workspaceSessions };

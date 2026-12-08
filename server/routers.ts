@@ -1,0 +1,86 @@
+import { COOKIE_NAME } from "@shared/const";
+import { getSessionCookieOptions } from "./_core/cookies";
+import { systemRouter } from "./_core/systemRouter";
+import { protectedProcedure, publicProcedure, router } from "./_core/trpc";
+import { TRPCError } from "@trpc/server";
+import { z } from "zod";
+import { nanoid } from "nanoid";
+import * as db from "./db";
+import { requiresApproval, requestCommand, executeApprovedCommand, interruptCommand, pauseSession, resumeSession, takeSessionControl, handBackSessionControl, stopSession, runnerStatus } from "./terminal";
+
+const statusCatalog = {
+  database: { state: "live", label: "Managed database", detail: "Persistent control-plane records are available." },
+  runner: runnerStatus(),
+  browser: { state: "blocked", label: "Browser automation", detail: "Attach an authorized browser runner to enable this capability." },
+  github: { state: "waiting", label: "Repository access", detail: "Connect an authorized GitHub credential before cloning or pushing." },
+  mcp: { state: process.env.MCP_BEARER_TOKEN ? "configured" : "waiting", label: "Remote MCP", detail: process.env.MCP_BEARER_TOKEN ? "Bearer-authenticated endpoint is configured." : "Set MCP_BEARER_TOKEN to enable the remote bridge." },
+  openai: { state: process.env.OPENAI_API_KEY ? "configured" : "waiting", label: "OpenAI API agent", detail: process.env.OPENAI_API_KEY ? "Server-side API credential is available." : "Set an OpenAI API secret to enable the standalone agent path." },
+} as const;
+
+export const appRouter = router({
+  system: systemRouter,
+  auth: router({
+    me: publicProcedure.query(opts => opts.ctx.user),
+    logout: publicProcedure.mutation(({ ctx }) => {
+      const cookieOptions = getSessionCookieOptions(ctx.req);
+      ctx.res.clearCookie(COOKIE_NAME, { ...cookieOptions, maxAge: -1 });
+      return { success: true } as const;
+    }),
+  }),
+  workspace: router({
+    publicStatus: publicProcedure.query(() => ({ statuses: statusCatalog, contract: "MCP and OpenAI API integrations are separate. Android ChatGPT does not auto-attach to this endpoint." })),
+    snapshot: protectedProcedure.query(async () => ({ projects: await db.listProjects(), sessions: await db.listSessions(), commands: await db.listCommands(), approvals: await db.listApprovals(), activity: await db.listActivity(), evidence: await db.listEvidence() })),
+    createProject: protectedProcedure.input(z.object({ name: z.string().min(2).max(120), rootPath: z.string().max(512).optional(), repoUrl: z.string().url().max(512).optional(), branch: z.string().max(160).default("main") })).mutation(async ({ ctx, input }) => {
+      const id = nanoid(12);
+      const slug = `${input.name.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "").slice(0, 48)}-${id.slice(0, 4)}`;
+      await db.createProject({ id, slug, name: input.name, rootPath: input.rootPath, repoUrl: input.repoUrl, branch: input.branch, createdBy: ctx.user.id });
+      await db.insertActivity({ id: nanoid(12), projectId: id, kind: "project", title: "Project registered", detail: input.name, actorId: ctx.user.id });
+      return { id, slug };
+    }),
+    createSession: protectedProcedure.input(z.object({ projectId: z.string().min(1) })).mutation(async ({ ctx, input }) => {
+      if (!(await db.getProject(input.projectId))) throw new TRPCError({ code: "NOT_FOUND", message: "Project not found" });
+      const id = nanoid(12);
+      await db.createSession({ id, projectId: input.projectId, status: "observing", createdBy: ctx.user.id });
+      await db.insertActivity({ id: nanoid(12), projectId: input.projectId, sessionId: id, kind: "session", title: "Shared session opened", detail: "Human observer connected", actorId: ctx.user.id });
+      return { id };
+    }),
+    pause: protectedProcedure.input(z.object({ id: z.string().min(1) })).mutation(({ ctx, input }) => pauseSession(input.id, ctx.user.id)),
+    resume: protectedProcedure.input(z.object({ id: z.string().min(1) })).mutation(({ ctx, input }) => resumeSession(input.id, ctx.user.id)),
+    takeControl: protectedProcedure.input(z.object({ id: z.string().min(1) })).mutation(({ ctx, input }) => takeSessionControl(input.id, ctx.user.id)),
+    handBack: protectedProcedure.input(z.object({ id: z.string().min(1) })).mutation(({ ctx, input }) => handBackSessionControl(input.id, ctx.user.id)),
+    stop: protectedProcedure.input(z.object({ id: z.string().min(1) })).mutation(({ ctx, input }) => stopSession(input.id, ctx.user.id)),
+  }),
+  terminal: router({
+    request: protectedProcedure.input(z.object({ projectId: z.string().min(1), sessionId: z.string().optional(), command: z.string().min(1).max(2000), cwd: z.string().max(512).optional() })).mutation(async ({ ctx, input }) => {
+      if (!(await db.getProject(input.projectId))) throw new TRPCError({ code: "NOT_FOUND", message: "Project not found" });
+      try { return await requestCommand({ ...input, sessionId: input.sessionId ?? (await db.getControllingSession(input.projectId))?.id, requestedBy: ctx.user.id }); }
+      catch (error) { throw new TRPCError({ code: "PRECONDITION_FAILED", message: error instanceof Error ? error.message : "Command rejected" }); }
+    }),
+    get: protectedProcedure.input(z.object({ id: z.string().min(1) })).query(async ({ input }) => {
+      const command = await db.getCommand(input.id);
+      if (!command) throw new TRPCError({ code: "NOT_FOUND", message: "Command not found" });
+      return command;
+    }),
+    interrupt: protectedProcedure.input(z.object({ id: z.string().min(1) })).mutation(async ({ ctx, input }) => {
+      try { return await interruptCommand(input.id, ctx.user.id); }
+      catch (error) { throw new TRPCError({ code: "PRECONDITION_FAILED", message: error instanceof Error ? error.message : "Interrupt rejected" }); }
+    }),
+  }),
+  approvals: router({
+    list: protectedProcedure.query(() => db.listApprovals()),
+    decide: protectedProcedure.input(z.object({ id: z.string().min(1), decision: z.enum(["approved", "rejected"]), reason: z.string().max(500).optional() })).mutation(async ({ ctx, input }) => {
+      const approvals = await db.listApprovals();
+      const approval = approvals.find(item => item.id === input.id);
+      if (!approval) throw new TRPCError({ code: "NOT_FOUND", message: "Approval request not found" });
+      await db.updateApproval(input.id, { status: input.decision, decidedBy: ctx.user.id, reason: input.reason, decidedAt: new Date() });
+      await db.insertActivity({ id: nanoid(12), projectId: approval.projectId, commandId: approval.commandId ?? undefined, kind: "approval", title: `Approval ${input.decision}`, detail: input.reason ?? approval.summary, actorId: ctx.user.id });
+      if (input.decision === "approved" && approval.commandId) await executeApprovedCommand(approval.commandId, ctx.user.id);
+      if (input.decision === "rejected" && approval.commandId) await db.updateCommand(approval.commandId, { status: "rejected", finishedAt: new Date() });
+      return { success: true } as const;
+    }),
+  }),
+  activity: router({ list: protectedProcedure.query(() => db.listActivity()) }),
+  capabilities: router({ requiresApproval: publicProcedure.input(z.object({ command: z.string() })).query(({ input }) => ({ requiresApproval: requiresApproval(input.command) })) }),
+});
+
+export type AppRouter = typeof appRouter;

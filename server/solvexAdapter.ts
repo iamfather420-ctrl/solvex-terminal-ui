@@ -1,0 +1,115 @@
+import { createHash } from "node:crypto";
+
+export interface SolvexProblemInput {
+  title: string;
+  description: string;
+  category?: string;
+  tenantId?: string;
+  constraints?: string[];
+  unknowns?: string[];
+  desiredOutcomes?: string[];
+}
+
+export interface SolvexJitArtifact {
+  artifactId: string;
+  problemId: string;
+  sha256: string;
+  source: string;
+  productionAuthorized: false;
+}
+
+export class SolvexAdapterError extends Error {
+  constructor(message: string) {
+    super(message);
+    this.name = "SolvexAdapterError";
+  }
+}
+
+function baseUrl(): string {
+  const raw = process.env.SOLVEX_KINETIC_URL?.trim();
+  if (!raw) throw new SolvexAdapterError("SOLVEX_KINETIC_URL is not configured; SOLVEX access is blocked.");
+  let parsed: URL;
+  try { parsed = new URL(raw); } catch { throw new SolvexAdapterError("SOLVEX_KINETIC_URL is invalid."); }
+  if (!['https:', 'http:'].includes(parsed.protocol) || parsed.username || parsed.password || parsed.search || parsed.hash) {
+    throw new SolvexAdapterError("SOLVEX endpoint must be a credential-free HTTP(S) origin.");
+  }
+  return parsed.toString().replace(/\/$/, "");
+}
+
+function executionToken(): string {
+  const token = process.env.SOLVEX_EXECUTION_TOKEN?.trim();
+  if (!token) throw new SolvexAdapterError("SOLVEX_EXECUTION_TOKEN is not configured; protected SOLVEX operation is blocked.");
+  return token;
+}
+
+async function request(path: string, init: RequestInit = {}): Promise<Record<string, unknown>> {
+  const response = await fetch(`${baseUrl()}${path}`, {
+    ...init,
+    headers: { accept: "application/json", ...(init.body ? { "content-type": "application/json" } : {}), ...(init.headers ?? {}) },
+    signal: AbortSignal.timeout(120_000),
+    redirect: "error",
+  });
+  const text = await response.text();
+  if (text.length > 2 * 1024 * 1024) throw new SolvexAdapterError("SOLVEX response exceeded the adapter limit.");
+  let body: unknown;
+  try { body = JSON.parse(text); } catch { throw new SolvexAdapterError(`SOLVEX returned non-JSON HTTP ${response.status}.`); }
+  if (!body || typeof body !== "object" || Array.isArray(body)) throw new SolvexAdapterError("SOLVEX returned an invalid response envelope.");
+  if (!response.ok) throw new SolvexAdapterError(`SOLVEX operation failed with HTTP ${response.status}: ${String((body as Record<string, unknown>).error ?? (body as Record<string, unknown>).state ?? "unknown")}`);
+  return body as Record<string, unknown>;
+}
+
+function sha256(source: string): string {
+  return createHash("sha256").update(source, "utf8").digest("hex");
+}
+
+function asArtifact(body: Record<string, unknown>): SolvexJitArtifact {
+  const nested = body.jitArtifact && typeof body.jitArtifact === "object" ? body.jitArtifact as Record<string, unknown> : null;
+  const universal = body.universalEngine && typeof body.universalEngine === "object" ? body.universalEngine as Record<string, unknown> : null;
+  const source = typeof nested?.source === "string" ? nested.source : "";
+  const digest = typeof nested?.sha256 === "string" ? nested.sha256.toLowerCase() : "";
+  const problemId = typeof body.problemId === "string" ? body.problemId : typeof universal?.problemId === "string" ? universal.problemId : "";
+  const artifactId = typeof nested?.artifactId === "string" ? nested.artifactId : "";
+  if (!source || !/^[a-f0-9]{64}$/.test(digest) || sha256(source) !== digest || !problemId || !artifactId) {
+    throw new SolvexAdapterError("SOLVEX did not return a complete hash-valid JIT artifact.");
+  }
+  return { artifactId, problemId, sha256: digest, source, productionAuthorized: false };
+}
+
+export async function inspectSolvexReadiness() {
+  return request("/readyz");
+}
+
+/** Generation/retrieval only. It does not authorize production or publish anything. */
+export async function retrieveSolvexJitArtifact(input: SolvexProblemInput): Promise<{ artifact: SolvexJitArtifact; engine: Record<string, unknown> }> {
+  const body = await request("/kinetic/solve-node-free", { method: "POST", body: JSON.stringify(input) });
+  return { artifact: asArtifact(body), engine: body.universalEngine && typeof body.universalEngine === "object" ? body.universalEngine as Record<string, unknown> : {} };
+}
+
+/** Exact-artifact execution only. The Full-Build route recomputes the digest. */
+export async function executeSolvexJitArtifact(input: { artifact: SolvexJitArtifact; record: Record<string, unknown> }) {
+  const body = await request("/kinetic/jit/execute", {
+    method: "POST",
+    headers: { authorization: `Bearer ${executionToken()}` },
+    body: JSON.stringify({ source: input.artifact.source, expectedSha256: input.artifact.sha256, record: input.record }),
+  });
+  return { ...body, artifactSha256: input.artifact.sha256 };
+}
+
+/** Invokes the real Kinetic execution/verification path and binds its generated artifact digest. */
+export async function runSolvexVerification(input: SolvexProblemInput & { expectedArtifactSha256?: string }) {
+  const body = await request("/kinetic/execute", {
+    method: "POST",
+    headers: { authorization: `Bearer ${executionToken()}` },
+    body: JSON.stringify(input),
+  });
+  const engine = body.universalEngine && typeof body.universalEngine === "object" ? body.universalEngine as Record<string, unknown> : {};
+  const actual = typeof engine.jitArtifactSha256 === "string" ? engine.jitArtifactSha256 : null;
+  const expected = input.expectedArtifactSha256?.toLowerCase();
+  if (expected && actual !== expected) throw new SolvexAdapterError("SOLVEX verification artifact digest did not match the retrieved artifact.");
+  return { ...body, artifactBinding: { expectedSha256: expected ?? null, actualSha256: actual, matched: expected ? actual === expected : null } };
+}
+
+export async function retrieveSolvexEvidence(problemId: string) {
+  if (!/^PRB-[a-f0-9]{24}$/.test(problemId)) throw new SolvexAdapterError("SOLVEX problem ID is invalid.");
+  return request(`/kinetic/problems/${encodeURIComponent(problemId)}`);
+}

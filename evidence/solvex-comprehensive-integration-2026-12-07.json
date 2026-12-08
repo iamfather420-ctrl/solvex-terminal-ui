@@ -1,0 +1,78 @@
+{
+  "record_type": "SOLVEX_SHARED_WORKSPACE_COMPREHENSIVE_INTEGRATION",
+  "generated_at": "2026-12-07T14:24:02Z",
+  "repository": {
+    "name": "sharedworkspace",
+    "branch": "main",
+    "base_commit": "d8fee4e6fd104a897ff6ca29af755e2ad67de45a",
+    "publication": "NOT_TRIGGERED"
+  },
+  "configuration": {
+    "template": ".env.example",
+    "server_accessors": "server/_core/env.ts",
+    "managed_config_revision": 10,
+    "solvex_kinetic_url": "DECLARED_AND_CONFIGURED_ALL_REDACTED",
+    "solvex_execution_token": "DECLARED_AND_CONFIGURED_ALL_REDACTED",
+    "secret_values_logged": false
+  },
+  "repository_validation": {
+    "tests": {"command": "pnpm test -- --reporter=verbose", "result": "PASSED", "test_files": 3, "tests": 10},
+    "typecheck": {"command": "pnpm check", "result": "PASSED"},
+    "production_build": {"command": "pnpm build", "result": "PASSED"},
+    "git_diff_check": "PASSED"
+  },
+  "live_preview_endpoint": {
+    "endpoint": "redacted WebDev preview origin",
+    "public_route_smoke": {
+      "/": {"http_status": 200, "result": "PASSED"},
+      "/api/health": {"http_status": 200, "result": "PASSED"},
+      "/api/platform/config.js": {"http_status": 200, "result": "PASSED"}
+    },
+    "authenticated_mcp": {
+      "unauthenticated_request": {"http_status": 401, "result": "PASSED_FAIL_CLOSED"},
+      "tools_list": {"http_status": 200, "solvex_tools": ["solvex_readiness", "solvex_retrieve_jit", "solvex_execute_jit", "solvex_verify", "solvex_evidence"], "result": "PASSED"},
+      "readiness": {"http_status": 200, "status": "ready", "service": "solvex-kinetic", "result": "PASSED"},
+      "jit_retrieval": {"transport_http_status": 200, "adapter_result": "FAILED", "adapter_error": "SOLVEX returned non-JSON HTTP 404.", "result": "FAILED_REMOTE_ROUTE_NOT_FOUND"},
+      "downstream_execution": {"result": "NOT_RUN_NO_VALID_ARTIFACT"},
+      "downstream_verification": {"result": "NOT_RUN_NO_VALID_ARTIFACT"},
+      "downstream_evidence": {"result": "NOT_RUN_NO_VALID_PROBLEM_ID"}
+    }
+  },
+  "direct_full_build_adapter_path": {
+    "result": "PASSED_ADAPTER_AND_REAL_ENGINE_PATH",
+    "readiness": "ready",
+    "artifact_id": "JIT-dae48112828ce7eb0b36a35b",
+    "problem_id": "PRB-ed207b40c465b2c4f95a3696",
+    "artifact_sha256": "51eb664d804a9af1ccf46cc4dc15f1a91f037d04242e7ed8fd20b3c234756662",
+    "exact_execution": {"state": "JIT_EXECUTION_COMPLETE", "result": {"ok": true, "missing": []}},
+    "verification": {"status": "PARADOX_ENGINE_NOT_EXECUTED", "artifact_digest_binding": "PASSED"},
+    "evidence": {"persistence": "PROCESS_MEMORY_NOT_NEON", "verification": "NOT_VERIFIED", "release_authorization": "BLOCKED"}
+  },
+  "precise_outcome": {
+    "passed": [
+      "repository_tests",
+      "typecheck",
+      "production_build",
+      "public_preview_routes",
+      "mcp_authentication_boundary",
+      "mcp_tool_registration",
+      "live_preview_readiness",
+      "direct_real_full_build_jit_retrieval",
+      "direct_real_full_build_exact_jit_execution",
+      "direct_artifact_sha256_binding"
+    ],
+    "failed": ["configured_preview_remote_jit_retrieval_route_not_found_http_404"],
+    "not_run": ["preview_exact_execution", "preview_verification", "preview_evidence_readback"],
+    "unverified": [
+      "remote_preview_full_capability",
+      "paradox_engine_verification",
+      "factual_verification",
+      "independent_proof",
+      "durable_neon_persistence",
+      "production_authorization"
+    ],
+    "ui_buttons": "NOT_FULLY_BROWSER_VERIFIED; public route and backend function smoke checks passed, but no claim is made that every visual button was exercised by an authenticated browser session",
+    "publication": "NOT_TRIGGERED"
+  },
+  "blocker": "The managed runtime can reach the configured SOLVEX readiness endpoint, but its configured SOLVEX service returned HTTP 404 for /kinetic/solve-node-free. Verify that SOLVEX_KINETIC_URL points to the Full-Build Kinetic service root exposing the source-bearing route, then rerun the live suite."
+}

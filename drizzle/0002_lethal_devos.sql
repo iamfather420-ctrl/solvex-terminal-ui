@@ -1,0 +1,1 @@
+ALTER TABLE `terminal_commands` MODIFY COLUMN `output` text NOT NULL;

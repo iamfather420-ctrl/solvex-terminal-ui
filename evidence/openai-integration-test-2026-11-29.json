@@ -1,0 +1,44 @@
+{
+  "test": "managed-server-openai-authentication",
+  "timestamp": "2026-11-29T18:14:05.094Z",
+  "endpoint": "https://api.openai.com/v1/chat/completions",
+  "model": "gpt-4.1-mini",
+  "overallResult": "passed",
+  "validKey": {
+    "timestamp": "2026-11-29T18:14:05.094Z",
+    "endpoint": "https://api.openai.com/v1/chat/completions",
+    "httpStatus": 200,
+    "requestId": "req_0f7fa5db487e4f81bc9a1e9821996ca9",
+    "result": "passed",
+    "responseBody": {
+      "object": "chat.completion",
+      "model": "gpt-4.1-mini-2025-04-14",
+      "message": "integration test ok",
+      "finishReason": "stop",
+      "usage": { "promptTokens": 14, "completionTokens": 3, "totalTokens": 17 }
+    }
+  },
+  "missingKey": {
+    "timestamp": "2026-11-29T18:14:07.179Z",
+    "endpoint": "https://api.openai.com/v1/chat/completions",
+    "httpStatus": 503,
+    "requestId": null,
+    "result": "passed",
+    "responseBody": { "error": "OPENAI_API_KEY missing; request rejected before network call" }
+  },
+  "invalidKey": {
+    "timestamp": "2026-11-29T18:14:07.179Z",
+    "endpoint": "https://api.openai.com/v1/chat/completions",
+    "httpStatus": 401,
+    "requestId": "req_35d2daad52a7428a8c0d93a2dbd353e9",
+    "result": "passed",
+    "responseBody": {
+      "error": { "type": "invalid_request_error", "code": "invalid_api_key", "message": "Incorrect API key provided (redacted)." }
+    }
+  },
+  "security": {
+    "apiKeyPrinted": false,
+    "apiKeyReturned": false,
+    "apiKeyLogged": false
+  }
+}

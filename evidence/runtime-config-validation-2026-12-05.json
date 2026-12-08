@@ -1,0 +1,30 @@
+{
+  "generatedAt": "2026-12-05T15:18:30Z",
+  "secretHandling": {
+    "valuesPrinted": false,
+    "environmentDumped": false,
+    "browserExposureObserved": false,
+    "trackedSecretScan": "clean",
+    "serverSideOnly": ["DATABASE_URL", "MANUS_API_KEY", "MCP_BEARER_TOKEN", "OPENAI_API_KEY"]
+  },
+  "integrations": [
+    {"name":"Database","classification":"CONNECTED_AND_TESTED","evidence":"Authenticated read-only INFORMATION_SCHEMA query succeeded; paused enum migration applied."},
+    {"name":"Managed repository remote","classification":"CONNECTED_AND_TESTED","evidence":"Authorized git ls-remote against origin main succeeded in the managed project."},
+    {"name":"MCP","classification":"CONNECTED_AND_TESTED","evidence":"Bearer-authenticated tools/list returned HTTP 200; missing and invalid credentials returned HTTP 401."},
+    {"name":"Managed storage presign","classification":"CONNECTED_AND_TESTED","evidence":"Server-side authenticated presign operation succeeded; storage proxy is registered."},
+    {"name":"Built-in Manus LLM","classification":"CONNECTED_AND_TESTED","evidence":"Live model catalog and minimal completion succeeded; missing-credential path failed closed."},
+    {"name":"OpenAI-compatible configured endpoint","classification":"BLOCKED","evidence":"Configured endpoint returned an HTTP 200 error envelope: Invalid or expired sandbox token; missing and invalid credential paths fail closed."},
+    {"name":"GitHub adapter","classification":"BLOCKED","evidence":"No independently authorized GitHub connector/repository adapter acceptance evidence is available; managed origin access is classified separately."},
+    {"name":"Browser/GUI adapter","classification":"BLOCKED","evidence":"No authenticated browser/GUI runner is attached."},
+    {"name":"Android ChatGPT auto-attach","classification":"BLOCKED","evidence":"No supported authenticated Android/ChatGPT session bridge is configured or tested; direct MCP auto-attachment is not claimed."}
+  ],
+  "runtimeChecks": {
+    "health": {"httpStatus": 200, "result": "passed"},
+    "routeManifest": {"httpStatus": 200, "result": "passed"},
+    "typecheck": "passed",
+    "tests": {"files": 3, "tests": 10, "result": "passed"},
+    "build": "passed",
+    "migration": "applied_and_verified"
+  },
+  "fullUniversalAcceptance": "OPEN"
+}

@@ -1,0 +1,285 @@
+{
+  "generatedAt": "2026-11-29T18:20:20.553Z",
+  "overallResult": "passed",
+  "configuredProviders": [
+    "manus-built-in",
+    "openai-api"
+  ],
+  "results": [
+    {
+      "provider": "manus-built-in",
+      "operation": "live model catalog",
+      "timestamp": "2026-11-29T18:20:14.839Z",
+      "endpoint": "https://forge.manus.ai/v1/models",
+      "httpStatus": 200,
+      "requestId": null,
+      "testResult": "passed",
+      "observed": "16 models across 3 catalog provider families",
+      "responseBody": {
+        "modelCount": 16,
+        "providerFamilies": [
+          "0,5,7",
+          "0,5",
+          "0,3,5"
+        ]
+      }
+    },
+    {
+      "provider": "manus-built-in/0,5,7",
+      "operation": "minimal completion",
+      "timestamp": "2026-11-29T18:20:14.905Z",
+      "endpoint": "https://forge.manus.ai/v1/chat/completions",
+      "model": "claude-haiku-4-5",
+      "httpStatus": 200,
+      "requestId": null,
+      "testResult": "passed",
+      "providerOutcome": "succeeded",
+      "observed": "usable completion",
+      "responseBody": {
+        "id": "resp_028985027f567880016b0c6cdf083881949a0d65426123d069",
+        "model": "gpt-5.6-luna",
+        "message": "provider integration ok",
+        "usage": {
+          "completion_tokens": 7,
+          "completion_tokens_details": {
+            "reasoning_tokens": 0,
+            "accepted_prediction_tokens": 0,
+            "rejected_prediction_tokens": 0
+          },
+          "prompt_tokens": 3,
+          "prompt_tokens_details": {
+            "cached_tokens": 4213,
+            "cache_read_input_tokens": 4213
+          },
+          "total_tokens": 4223,
+          "traffic_type": "on_demand"
+        }
+      }
+    },
+    {
+      "provider": "manus-built-in",
+      "operation": "missing credential fail-closed",
+      "timestamp": "2026-11-29T18:20:19.126Z",
+      "endpoint": "https://forge.manus.ai/v1/chat/completions",
+      "httpStatus": 503,
+      "requestId": null,
+      "testResult": "passed",
+      "providerOutcome": "failed",
+      "observed": "rejected before network call",
+      "responseBody": {
+        "error": "MANUS_API_KEY missing; request rejected before network call"
+      },
+      "errorClass": "missing_credentials"
+    },
+    {
+      "provider": "openai-api",
+      "operation": "minimal completion",
+      "timestamp": "2026-11-29T18:20:19.127Z",
+      "endpoint": "https://api.openai.com/v1/chat/completions",
+      "model": "gpt-4.1-mini",
+      "httpStatus": 200,
+      "requestId": "req_28fecfa10cca435fa2d05c95ed660fbe",
+      "testResult": "passed",
+      "providerOutcome": "succeeded",
+      "observed": "usable completion",
+      "responseBody": {
+        "id": "chatcmpl-EpdnXYPhTsxZwTtZe4D8z4vNH9fsl",
+        "object": "chat.completion",
+        "created": 1795976419,
+        "model": "gpt-4.1-mini-2025-04-14",
+        "choices": [
+          {
+            "index": 0,
+            "message": {
+              "role": "assistant",
+              "content": "provider integration ok",
+              "refusal": null,
+              "annotations": []
+            },
+            "logprobs": null,
+            "finish_reason": "stop"
+          }
+        ],
+        "usage": {
+          "prompt_tokens": 14,
+          "completion_tokens": 3,
+          "total_tokens": 17,
+          "prompt_tokens_details": {
+            "cached_tokens": 0,
+            "audio_tokens": 0
+          },
+          "completion_tokens_details": {
+            "reasoning_tokens": 0,
+            "audio_tokens": 0,
+            "accepted_prediction_tokens": 0,
+            "rejected_prediction_tokens": 0
+          }
+        },
+        "service_tier": "default",
+        "system_fingerprint": "fp_5e6a9238b8"
+      }
+    },
+    {
+      "provider": "openai-api",
+      "operation": "missing credential fail-closed",
+      "timestamp": "2026-11-29T18:20:19.713Z",
+      "endpoint": "https://api.openai.com/v1/chat/completions",
+      "model": "gpt-4.1-mini",
+      "httpStatus": 503,
+      "requestId": null,
+      "testResult": "passed",
+      "providerOutcome": "failed",
+      "observed": "request rejected before network call",
+      "responseBody": {
+        "error": "credential missing"
+      },
+      "errorClass": "missing_credentials"
+    },
+    {
+      "provider": "openai-api",
+      "operation": "invalid credential handling",
+      "timestamp": "2026-11-29T18:20:19.713Z",
+      "endpoint": "https://api.openai.com/v1/chat/completions",
+      "model": "gpt-4.1-mini",
+      "httpStatus": 401,
+      "requestId": "req_9414cf9b1cd04eb9a5b0d76a30fdae33",
+      "testResult": "passed",
+      "providerOutcome": "failed",
+      "observed": "provider returned an error",
+      "responseBody": {
+        "error": {
+          "message": "Incorrect API key provided: [REDACTED_TEST_KEY]. You can find your API key at https://platform.openai.com/account/api-keys.",
+          "type": "invalid_request_error",
+          "param": null,
+          "code": "invalid_api_key"
+        }
+      },
+      "errorClass": "invalid_credentials"
+    },
+    {
+      "provider": "manus-built-in",
+      "operation": "invalid model handling",
+      "timestamp": "2026-11-29T18:20:19.850Z",
+      "endpoint": "https://forge.manus.ai/v1/chat/completions",
+      "model": "__integration_test_invalid_model__",
+      "httpStatus": 200,
+      "requestId": null,
+      "testResult": "passed",
+      "providerOutcome": "failed",
+      "observed": "provider returned a completion for a different model (gemini-3.5-flash-lite)",
+      "responseBody": {
+        "choices": [
+          {
+            "index": 0,
+            "message": {
+              "role": "assistant",
+              "content": "provider integration ok"
+            },
+            "finish_reason": "stop"
+          }
+        ],
+        "created": 1795976419,
+        "id": "chatcmpl-llm-router-openai",
+        "model": "gemini-3.5-flash-lite",
+        "object": "chat.completion",
+        "system_fingerprint": "",
+        "usage": {
+          "completion_tokens": 3,
+          "completion_tokens_details": {
+            "reasoning_tokens": 0,
+            "accepted_prediction_tokens": 0,
+            "rejected_prediction_tokens": 0,
+            "completion_tokens_modality": {
+              "text": 3
+            }
+          },
+          "prompt_tokens": 31,
+          "prompt_tokens_details": {
+            "prompt_tokens_modality": {
+              "text": 31
+            }
+          },
+          "total_tokens": 34,
+          "traffic_type": "provisioned_throughput"
+        }
+      },
+      "errorClass": "request_rejected"
+    },
+    {
+      "provider": "manus-built-in -> openai-api",
+      "operation": "fallback after built-in provider rejection",
+      "timestamp": "2026-11-29T18:20:20.553Z",
+      "endpoint": "https://api.openai.com/v1/chat/completions",
+      "model": "gpt-4.1-mini",
+      "httpStatus": 200,
+      "requestId": "req_28fecfa10cca435fa2d05c95ed660fbe",
+      "testResult": "passed",
+      "observed": "primary failed with request_rejected; fallback produced usable completion",
+      "responseBody": {
+        "primary": {
+          "assertion": "passed",
+          "outcome": "failed",
+          "status": 200,
+          "errorClass": "request_rejected"
+        },
+        "fallback": {
+          "assertion": "passed",
+          "outcome": "succeeded",
+          "status": 200
+        }
+      }
+    },
+    {
+      "provider": "openai-api -> manus-built-in/0,5,7",
+      "operation": "fallback after OpenAI credential rejection",
+      "timestamp": "2026-11-29T18:20:20.553Z",
+      "endpoint": "https://forge.manus.ai/v1/chat/completions",
+      "model": "claude-haiku-4-5",
+      "httpStatus": 200,
+      "requestId": null,
+      "testResult": "passed",
+      "observed": "primary failed with invalid_credentials; fallback produced usable completion",
+      "responseBody": {
+        "primary": {
+          "assertion": "passed",
+          "outcome": "failed",
+          "status": 401,
+          "errorClass": "invalid_credentials"
+        },
+        "fallback": {
+          "assertion": "passed",
+          "outcome": "succeeded",
+          "status": 200
+        }
+      }
+    },
+    {
+      "provider": "fallback-orchestrator",
+      "operation": "no providers available",
+      "timestamp": "2026-11-29T18:20:20.553Z",
+      "endpoint": "local policy",
+      "httpStatus": 503,
+      "requestId": null,
+      "testResult": "passed",
+      "observed": "returns a terminal no-provider error instead of retrying indefinitely",
+      "responseBody": {
+        "error": "no configured LLM providers available"
+      },
+      "errorClass": "missing_credentials"
+    },
+    {
+      "provider": "fallback-orchestrator",
+      "operation": "timeout classification",
+      "timestamp": "2026-11-29T18:20:20.553Z",
+      "endpoint": "local policy",
+      "httpStatus": 504,
+      "requestId": null,
+      "testResult": "passed",
+      "observed": "timeout is classified as retryable provider failure",
+      "responseBody": {
+        "errorClass": "timeout"
+      },
+      "errorClass": "timeout"
+    }
+  ]
+}

@@ -1,0 +1,65 @@
+{
+  "record_type": "SOLVEX_TARGETED_JIT_RETRIEVAL_ACCEPTANCE",
+  "generated_at": "2026-12-07T15:00:07Z",
+  "configuration": {
+    "variable": "SOLVEX_KINETIC_URL",
+    "configured_target": "https://full-build.fly.dev",
+    "applied_through": "protected WebDev secret input",
+    "managed_config_revision": 11,
+    "secret_revision": 2,
+    "execution_token": "present_but_redacted",
+    "values_logged": false
+  },
+  "targeted_test": {
+    "name": "source-bearing JIT retrieval through authenticated Shared Workspace MCP",
+    "route": "POST /api/mcp -> tools/call -> solvex_retrieve_jit -> POST /kinetic/solve-node-free",
+    "tenant": "tenant:jit-retrieval-acceptance",
+    "input_source": "disposable acceptance input",
+    "preview_health": {"http_status": 200, "result": "PASSED"},
+    "readiness": {
+      "transport_http_status": 200,
+      "elapsed_ms": 2706,
+      "rpc_code": -32000,
+      "rpc_message": "fetch failed",
+      "result": "BLOCKED_REMOTE_CONNECTOR"
+    },
+    "jit_retrieval": {
+      "transport_http_status": 200,
+      "elapsed_ms": 2557,
+      "rpc_code": -32000,
+      "rpc_message": "fetch failed",
+      "artifact_id": null,
+      "problem_id": null,
+      "sha256": null,
+      "result": "BLOCKED_REMOTE_CONNECTOR"
+    }
+  },
+  "connector_probe": {
+    "target": "https://full-build.fly.dev",
+    "readyz_probe": {
+      "result": "FAILED_NETWORK",
+      "observed_error": "SSL_ERROR_SYSCALL"
+    },
+    "source_bearing_route_probe": {
+      "route": "/kinetic/solve-node-free",
+      "result": "NOT_REACHED",
+      "reason": "same connector network failure"
+    }
+  },
+  "comparison_direct_adapter_test": {
+    "result": "PASSED_AGAINST_LOCAL_REAL_FULL_BUILD_KINETIC_APP",
+    "artifact_id": "JIT-dae48112828ce7eb0b36a35b",
+    "problem_id": "PRB-ed207b40c465b2c4f95a3696",
+    "sha256": "51eb664d804a9af1ccf46cc4dc15f1a91f037d04242e7ed8fd20b3c234756662",
+    "execution": {"state": "JIT_EXECUTION_COMPLETE", "result": {"ok": true, "missing": []}},
+    "verification": {"status": "PARADOX_ENGINE_NOT_EXECUTED", "artifact_binding": "PASSED"}
+  },
+  "precise_outcome": {
+    "passed": ["managed_url_replacement_applied", "preview_health", "fail_closed_error_reporting", "direct_local_full_build_adapter_reference_test"],
+    "failed": ["remote_full_build_readiness_network_connectivity", "remote_jit_retrieval_network_connectivity"],
+    "not_run": ["remote_artifact_identity_check", "remote_exact_jit_execution", "remote_verification", "remote_evidence_readback"],
+    "unverified": ["remote_full_build_connector_operationality", "factual_verification", "independent_proof", "durable_persistence", "production_authorization"],
+    "publication": "NOT_TRIGGERED"
+  },
+  "blocker": "The documented Full-Build connector URL is configured, but the sandbox cannot establish TLS/network connectivity to full-build.fly.dev. The Shared Workspace adapter fails closed before JIT retrieval. A reachable deployment or network-accessible Full-Build Kinetic service is required before the remote retrieval acceptance can pass."
+}

@@ -1,0 +1,94 @@
+{
+  "record_type": "SOLVEX_CHATGPT_TERMINAL_ADAPTER_ACCEPTANCE",
+  "recorded_at": "2026-12-06T12:33:35Z",
+  "source_repository": {
+    "name": "iamfather420-ctrl/Full-Build",
+    "branch": "feature/chatgpt-solvex-terminal-adapter",
+    "commit": "97f6be046396b9c6716a5edb6d3675800c862c24",
+    "publication": "NOT_DEPLOYED"
+  },
+  "connected_interfaces": {
+    "readiness": "GET /readyz",
+    "jit_retrieval": "POST /kinetic/solve-node-free",
+    "exact_jit_execution": "POST /kinetic/jit/execute",
+    "real_verification_pipeline": "POST /kinetic/execute",
+    "evidence_readback": "GET /kinetic/problems/:problemId",
+    "shared_workspace_entrypoints": ["POST /api/agent/run", "POST /api/mcp"]
+  },
+  "acceptance_input": {
+    "title": "Warehouse humidity conflicts with stored instruments",
+    "category": "operations",
+    "tenant": "redacted; acceptance tenant only"
+  },
+  "readiness": {
+    "status": "ready",
+    "service": "solvex-kinetic",
+    "synthesis": "available",
+    "formalProof": "not_connected"
+  },
+  "artifact": {
+    "artifact_id": "JIT-dc94e5b8a6de7d772cfaf2dc",
+    "problem_id": "PRB-c723099af4cd40ffbf19e74d",
+    "sha256": "ab54398ee1322cd0f7204313dff08101dc4ddf20cf2d405f326bb327164fa2d7",
+    "source_bytes": 728,
+    "identity_check": "PASSED",
+    "production_authorized": false
+  },
+  "exact_execution": {
+    "route": "POST /kinetic/jit/execute",
+    "state": "JIT_EXECUTION_COMPLETE",
+    "execution": "EXECUTED_BY_SOLVEX_VALIDATOR",
+    "artifact_sha256": "ab54398ee1322cd0f7204313dff08101dc4ddf20cf2d405f326bb327164fa2d7",
+    "result": {"ok": true, "missing": []},
+    "production_authorized": false
+  },
+  "verification": {
+    "route": "POST /kinetic/execute",
+    "pipeline_invoked": true,
+    "status": "PARADOX_ENGINE_NOT_EXECUTED",
+    "success": false,
+    "artifact_digest_binding": "PASSED",
+    "sandbox_status": "NOT_RUN",
+    "catalog_status": "NO_CATALOG_TRACK_SELECTED",
+    "catalog_executed_nodes": 0,
+    "factual_verification": "UNVERIFIED",
+    "release_authorization": "BLOCKED"
+  },
+  "evidence_readback": {
+    "route": "GET /kinetic/problems/PRB-c723099af4cd40ffbf19e74d",
+    "state": "RETRIEVED_SAME_PROCESS_RECEIPT",
+    "contract": "SOLVEX_UNIVERSAL_PROBLEM_V1",
+    "manifest_sha256": "039160857483973daf8ce7a6397db7fe5166732fa45ebaf0aaa65e710819cf70",
+    "persistence": "PROCESS_MEMORY_NOT_NEON",
+    "durable_record_id": null,
+    "verification_status": "NOT_VERIFIED",
+    "verification_blockers": ["21_ORDERED_SOURCE_BOUND_PASSED_STAGE_RECEIPTS_REQUIRED"],
+    "independent_verifier": "LOCAL_STRUCTURAL_ASSESSMENT_ONLY",
+    "attestation": "NOT_ISSUED",
+    "authorization": "SOLUTION_GENERATED_DISTRIBUTION_BLOCKED"
+  },
+  "tests": {
+    "shared_workspace_check": "PASSED",
+    "shared_workspace_tests": "PASSED: 3 files, 10 tests",
+    "shared_workspace_build": "PASSED",
+    "full_build_adapter_test": "PASSED: 1 test",
+    "full_build_universal_and_sandbox_tests": "PASSED: 11 tests",
+    "full_build_enterprise_boundary_artifact_verifier_pipeline_tests": "PASSED: 27 tests",
+    "full_build_typescript_check": "PASSED"
+  },
+  "shared_workspace_adapter_live_path": {
+    "status": "PASSED",
+    "artifact_id": "JIT-dae48112828ce7eb0b36a35b",
+    "problem_id": "PRB-ed207b40c465b2c4f95a3696",
+    "artifact_sha256": "51eb664d804a9af1ccf46cc4dc15f1a91f037d04242e7ed8fd20b3c234756662",
+    "exact_execution": {"state": "JIT_EXECUTION_COMPLETE", "result": {"ok": true, "missing": []}},
+    "verification": {"status": "PARADOX_ENGINE_NOT_EXECUTED", "artifact_digest_binding": "PASSED"},
+    "evidence": {"persistence": "PROCESS_MEMORY_NOT_NEON", "verification": "NOT_VERIFIED", "release_authorization": "BLOCKED"}
+  },
+  "precise_outcome": {
+    "passed": ["readiness", "artifact_identity_sha256", "exact_jit_execution", "artifact_digest_binding", "adapter_authentication_and_digest_fail_closed_tests", "existing_universal_sandbox_and_enterprise_tests"],
+    "failed_or_not_passed": ["catalog_execution_for_this_input", "sandbox_verification_for_this_input"],
+    "unverified": ["factual_customer_evidence", "independent_proof", "durable_neon_persistence", "signed_attestation", "production_authorization"],
+    "publication": "NOT_TRIGGERED"
+  }
+}
