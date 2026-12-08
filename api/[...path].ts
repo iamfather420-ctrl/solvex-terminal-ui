@@ -1,6 +1,6 @@
 import type { IncomingMessage, ServerResponse } from "node:http";
 
-type GatewayRequest = IncomingMessage & { query: Record<string, string | string[] | undefined>; body?: unknown };
+type GatewayRequest = IncomingMessage & { method: string; query: Record<string, string | string[] | undefined>; body?: unknown };
 interface GatewayResponse extends ServerResponse { status(code: number): this; json(body: unknown): this }
 
 const UPSTREAM = "https://solvex-kinetic-120-clone.onrender.com";
