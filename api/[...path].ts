@@ -1,4 +1,7 @@
-import type { Request, Response } from "express";
+import type { IncomingMessage, ServerResponse } from "node:http";
+
+type GatewayRequest = IncomingMessage & { query: Record<string, string | string[] | undefined>; body?: unknown };
+interface GatewayResponse extends ServerResponse { status(code: number): this; json(body: unknown): this }
 
 const UPSTREAM = "https://solvex-kinetic-120-clone.onrender.com";
 const ALLOWED_PATH = (path: string) =>
@@ -14,7 +17,7 @@ function first(value: string | string[] | undefined): string {
 }
 
 /** Same-origin gateway to the existing Render OIDC + tenant-scoped enterprise API. */
-export default async function apiPath(req: Request, res: Response) {
+export default async function apiPath(req: GatewayRequest, res: GatewayResponse) {
   const incoming = new URL(req.url ?? "/", "https://uarefake.space");
   let path = incoming.pathname;
   if (path.includes("[...path]")) {
