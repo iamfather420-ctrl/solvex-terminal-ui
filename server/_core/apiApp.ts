@@ -49,9 +49,9 @@ async function mcpHandler(req: Request, res: Response) {
     const name = body.params?.name as string;
     const args = body.params?.arguments ?? {};
     if (name === "workspace_status") return res.json(jsonRpc(id, { content: [{ type: "text", text: JSON.stringify({ runner: process.env.WORKSPACE_ROOT ? "configured" : "waiting", browser: "blocked", androidChatGPTDirectMcp: false }) }] }));
-    if (name === "projects_list") return res.json(jsonRpc(id, { content: [{ type: "text", text: JSON.stringify(await db.listProjects()) }] }));
     const owner = process.env.MANUS_OWNER_OPEN_ID ? await db.getUserByOpenId(process.env.MANUS_OWNER_OPEN_ID) : undefined;
     const actorId = owner?.id ?? 0;
+    if (name === "projects_list") return res.json(jsonRpc(id, { content: [{ type: "text", text: JSON.stringify(await db.listProjects(actorId)) }] }));
     if (name === "terminal_request") {
       const result = await requestCommand({ projectId: String(args.projectId), command: String(args.command), cwd: args.cwd ? String(args.cwd) : ".", requestedBy: actorId });
       return res.json(jsonRpc(id, { content: [{ type: "text", text: JSON.stringify(result) }] }));
