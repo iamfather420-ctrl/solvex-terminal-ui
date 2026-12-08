@@ -6,7 +6,7 @@ import { registerOAuthRoutes } from "./oauth";
 import { publicPlatformScript } from "./publicConfig";
 import { appRouter } from "../routers";
 import { createContext } from "./context";
-import { sdk } from "./sdk";
+import { authenticateSolvexRequest } from "./context";
 import { subscribe, interruptCommand, requestCommand } from "../terminal";
 import * as db from "../db";
 import { nanoid } from "nanoid";
