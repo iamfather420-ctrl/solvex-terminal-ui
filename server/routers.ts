@@ -20,9 +20,13 @@ export const appRouter = router({
   system: systemRouter,
   auth: router({
     me: publicProcedure.query(opts => opts.ctx.user),
-    logout: publicProcedure.mutation(({ ctx }) => {
-      const cookieOptions = getSessionCookieOptions(ctx.req);
-      ctx.res.clearCookie(COOKIE_NAME, { ...cookieOptions, maxAge: -1 });
+    logout: publicProcedure.mutation(async ({ ctx }) => {
+      const sid = (ctx.req.headers.cookie ?? "").split(";").map(part => part.trim()).find(part => part.startsWith("sid="))?.slice(4);
+      if (sid && /^[a-f0-9]{64}$/.test(sid)) {
+        const origin = (process.env.SOLVEX_AUTH_ORIGIN || "https://solvex-kinetic-120-clone.onrender.com").replace(/\/$/, "");
+        try { await fetch(`${origin}/api/logout`, { headers: { authorization: `Bearer ${sid}` }, redirect: "manual", signal: AbortSignal.timeout(8000) }); } catch { /* clear local cookie even if remote logout is unavailable */ }
+      }
+      ctx.res.clearCookie("sid", { path: "/", secure: true, sameSite: "lax", maxAge: 0 });
       return { success: true } as const;
     }),
   }),
