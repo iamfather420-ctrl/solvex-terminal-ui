@@ -136,8 +136,9 @@ export function createApiApp() {
   app.get("/api/platform/config.js", (_req, res) => res.set("Cache-Control", "no-store").type("application/javascript").send(publicPlatformScript()));
   registerStorageProxy(app);
   app.get("/api/terminal/stream/:id", async (req, res) => {
-    try { await authenticate(req); } catch { return res.status(401).end(); }
-    const command = await db.getCommand(req.params.id);
+    let user;
+    try { user = await authenticate(req); } catch { return res.status(401).end(); }
+    const command = await db.getCommand(req.params.id, user.id);
     if (!command) return res.status(404).end();
     res.setHeader("Content-Type", "text/event-stream");
     res.setHeader("Cache-Control", "no-cache");
@@ -149,7 +150,7 @@ export function createApiApp() {
     req.on("close", () => { clearInterval(heartbeat); unsubscribe(); });
   });
   app.post("/api/terminal/:id/interrupt", async (req, res) => {
-    try { const user = await authenticate(req); return res.json(await interruptCommand(req.params.id, user.id)); }
+    try { const user = await authenticate(req); const command = await db.getCommand(req.params.id, user.id); if (!command) return res.status(404).json({ error: "Command not found" }); return res.json(await interruptCommand(req.params.id, user.id)); }
     catch (error) { return res.status(401).json({ error: error instanceof Error ? error.message : "Interrupt rejected" }); }
   });
   app.post("/api/mcp", mcpHandler);
