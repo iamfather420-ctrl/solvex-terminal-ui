@@ -1,4 +1,5 @@
 import type { IncomingMessage, ServerResponse } from "node:http";
+import { createApp } from "../server/_core/index";
 
 type GatewayRequest = IncomingMessage & { method: string; query: Record<string, string | string[] | undefined>; body?: unknown };
 interface GatewayResponse extends ServerResponse { status(code: number): this; json(body: unknown): this }
@@ -11,6 +12,17 @@ const ALLOWED_PATH = (path: string) =>
   path.startsWith("/api/auth/") ||
   path.startsWith("/api/mobile-auth/") ||
   path.startsWith("/api/enterprise/");
+
+const LOCAL_APP_PATH = (path: string) =>
+  path === "/api/health" ||
+  path === "/api/platform/config.js" ||
+  path === "/api/mcp" ||
+  path === "/api/agent/run" ||
+  path.startsWith("/api/trpc") ||
+  path.startsWith("/api/terminal/") ||
+  path.startsWith("/api/storage/");
+
+let localAppPromise: ReturnType<typeof createApp> | undefined;
 
 function first(value: string | string[] | undefined): string {
   return (Array.isArray(value) ? value[0] : value ?? "").split(",")[0].trim();
@@ -28,11 +40,20 @@ export default async function apiPath(req: GatewayRequest, res: GatewayResponse)
   } else if (!path.startsWith("/api/")) {
     path = `/api/${path.replace(/^\/+/, "")}`;
   }
-  if (!ALLOWED_PATH(path)) return res.status(404).json({ state: "API_ROUTE_NOT_FOUND" });
-
   const host = first(req.headers.host).toLowerCase();
   if (host !== "uarefake.space" && host !== "www.uarefake.space") {
     return res.status(400).json({ state: "UNTRUSTED_PUBLIC_HOST" });
+  }
+
+  if (!ALLOWED_PATH(path)) {
+    if (!LOCAL_APP_PATH(path)) return res.status(404).json({ state: "API_ROUTE_NOT_FOUND" });
+    const localUrl = new URL(incoming.toString());
+    localUrl.pathname = path;
+    if (incoming.pathname.includes("[...path]")) localUrl.searchParams.delete("path");
+    req.url = localUrl.pathname + localUrl.search;
+    localAppPromise ??= createApp();
+    const localApp = await localAppPromise;
+    return localApp(req as any, res as any);
   }
 
   const headers = new Headers();
