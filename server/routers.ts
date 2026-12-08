@@ -62,6 +62,7 @@ export const appRouter = router({
       return command;
     }),
     interrupt: protectedProcedure.input(z.object({ id: z.string().min(1) })).mutation(async ({ ctx, input }) => {
+      if (!(await db.getCommand(input.id, ctx.user.id))) throw new TRPCError({ code: "NOT_FOUND", message: "Command not found" });
       try { return await interruptCommand(input.id, ctx.user.id); }
       catch (error) { throw new TRPCError({ code: "PRECONDITION_FAILED", message: error instanceof Error ? error.message : "Interrupt rejected" }); }
     }),
