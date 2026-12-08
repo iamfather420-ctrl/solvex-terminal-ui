@@ -52,9 +52,9 @@ async function mcpHandler(req: Request, res: Response) {
     const name = body.params?.name as string;
     const args = body.params?.arguments ?? {};
     if (name === "workspace_status") return res.json(jsonRpc(id, { content: [{ type: "text", text: JSON.stringify({ runner: process.env.WORKSPACE_ROOT ? "configured" : "waiting", browser: "blocked", androidChatGPTDirectMcp: false }) }] }));
-    if (name === "projects_list") return res.json(jsonRpc(id, { content: [{ type: "text", text: JSON.stringify(await db.listProjects()) }] }));
     const owner = process.env.MANUS_OWNER_OPEN_ID ? await db.getUserByOpenId(process.env.MANUS_OWNER_OPEN_ID) : undefined;
     const actorId = owner?.id ?? 0;
+    if (name === "projects_list") return res.json(jsonRpc(id, { content: [{ type: "text", text: JSON.stringify(await db.listProjects(actorId)) }] }));
     if (name === "terminal_request") {
       const result = await requestCommand({ projectId: String(args.projectId), command: String(args.command), cwd: args.cwd ? String(args.cwd) : ".", requestedBy: actorId });
       return res.json(jsonRpc(id, { content: [{ type: "text", text: JSON.stringify(result) }] }));
@@ -63,7 +63,7 @@ async function mcpHandler(req: Request, res: Response) {
       const result = await interruptCommand(String(args.commandId), actorId);
       return res.json(jsonRpc(id, { content: [{ type: "text", text: JSON.stringify(result) }] }));
     }
-    if (name === "activity_list") return res.json(jsonRpc(id, { content: [{ type: "text", text: JSON.stringify(await db.listActivity(args.projectId ? String(args.projectId) : undefined)) }] }));
+    if (name === "activity_list") return res.json(jsonRpc(id, { content: [{ type: "text", text: JSON.stringify(await db.listActivity(actorId, args.projectId ? String(args.projectId) : undefined)) }] }));
     if (name === "solvex_readiness") {
       const result = await inspectSolvexReadiness();
       await db.insertActivity({ id: nanoid(12), kind: "integration", title: "SOLVEX readiness inspected", detail: "Read the configured SOLVEX readiness endpoint", actorId });
