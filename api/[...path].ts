@@ -57,7 +57,7 @@ export default async function apiPath(req: GatewayRequest, res: GatewayResponse)
       return localApp(req as any, res as any);
     } catch (error) {
       console.error("[SOLVEX terminal API bootstrap]", error);
-      return res.status(500).json({ state: "TERMINAL_API_BOOTSTRAP_FAILED" });
+      return res.status(500).json({ state: "TERMINAL_API_BOOTSTRAP_FAILED", detail: error instanceof Error ? error.message : String(error) });
     }
   }
 
