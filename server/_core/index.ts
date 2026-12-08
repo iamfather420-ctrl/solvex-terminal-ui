@@ -103,6 +103,9 @@ async function agentHandler(req: Request, res: Response) {
   } catch { return res.status(401).json({ error: "Sign in is required for the standalone agent endpoint" }); }
   const operation = typeof req.body?.solvexOperation === "string" ? req.body.solvexOperation : "";
   if (operation) {
+    if (operation !== "readiness" && user.role !== "admin") {
+      return res.status(403).json({ error: "SOLVEX operator access is required for this operation." });
+    }
     try {
       let result: unknown;
       if (operation === "readiness") result = await inspectSolvexReadiness();
