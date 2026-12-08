@@ -141,7 +141,7 @@ export async function createApp(server: ReturnType<typeof createServer> = create
   app.get("/api/platform/config.js", (_req, res) => res.set("Cache-Control", "no-store").type("application/javascript").send(publicPlatformScript()));
   registerStorageProxy(app);
   app.get("/api/terminal/stream/:id", async (req, res) => {
-    let user;
+    let user: Awaited<ReturnType<typeof authenticate>>;
     try { user = await authenticate(req); } catch { return res.status(401).end(); }
     const command = await db.getCommand(req.params.id, user.id);
     if (!command) return res.status(404).end();
