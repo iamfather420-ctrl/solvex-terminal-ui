@@ -29,7 +29,7 @@ export const appRouter = router({
   }),
   workspace: router({
     publicStatus: publicProcedure.query(() => ({ statuses: statusCatalog, contract: "MCP and OpenAI API integrations are separate. Android ChatGPT does not auto-attach to this endpoint." })),
-    snapshot: protectedProcedure.query(async () => ({ projects: await db.listProjects(), sessions: await db.listSessions(), commands: await db.listCommands(), approvals: await db.listApprovals(), activity: await db.listActivity(), evidence: await db.listEvidence() })),
+    snapshot: protectedProcedure.query(async ({ ctx }) => ({ projects: await db.listProjects(ctx.user.id), sessions: await db.listSessions(ctx.user.id), commands: await db.listCommands(undefined, ctx.user.id), approvals: await db.listApprovals(ctx.user.id), activity: await db.listActivity(ctx.user.id), evidence: await db.listEvidence(ctx.user.id) })),
     createProject: protectedProcedure.input(z.object({ name: z.string().min(2).max(120), rootPath: z.string().max(512).optional(), repoUrl: z.string().url().max(512).optional(), branch: z.string().max(160).default("main") })).mutation(async ({ ctx, input }) => {
       const id = nanoid(12);
       const slug = `${input.name.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "").slice(0, 48)}-${id.slice(0, 4)}`;
@@ -38,26 +38,26 @@ export const appRouter = router({
       return { id, slug };
     }),
     createSession: protectedProcedure.input(z.object({ projectId: z.string().min(1) })).mutation(async ({ ctx, input }) => {
-      if (!(await db.getProject(input.projectId))) throw new TRPCError({ code: "NOT_FOUND", message: "Project not found" });
+      if (!(await db.getProject(input.projectId, ctx.user.id))) throw new TRPCError({ code: "NOT_FOUND", message: "Project not found" });
       const id = nanoid(12);
       await db.createSession({ id, projectId: input.projectId, status: "observing", createdBy: ctx.user.id });
       await db.insertActivity({ id: nanoid(12), projectId: input.projectId, sessionId: id, kind: "session", title: "Shared session opened", detail: "Human observer connected", actorId: ctx.user.id });
       return { id };
     }),
-    pause: protectedProcedure.input(z.object({ id: z.string().min(1) })).mutation(({ ctx, input }) => pauseSession(input.id, ctx.user.id)),
-    resume: protectedProcedure.input(z.object({ id: z.string().min(1) })).mutation(({ ctx, input }) => resumeSession(input.id, ctx.user.id)),
-    takeControl: protectedProcedure.input(z.object({ id: z.string().min(1) })).mutation(({ ctx, input }) => takeSessionControl(input.id, ctx.user.id)),
-    handBack: protectedProcedure.input(z.object({ id: z.string().min(1) })).mutation(({ ctx, input }) => handBackSessionControl(input.id, ctx.user.id)),
-    stop: protectedProcedure.input(z.object({ id: z.string().min(1) })).mutation(({ ctx, input }) => stopSession(input.id, ctx.user.id)),
+    pause: protectedProcedure.input(z.object({ id: z.string().min(1) })).mutation(async ({ ctx, input }) => { if (!(await db.getSession(input.id, ctx.user.id))) throw new TRPCError({ code: "NOT_FOUND", message: "Session not found" }); return pauseSession(input.id, ctx.user.id); }),
+    resume: protectedProcedure.input(z.object({ id: z.string().min(1) })).mutation(async ({ ctx, input }) => { if (!(await db.getSession(input.id, ctx.user.id))) throw new TRPCError({ code: "NOT_FOUND", message: "Session not found" }); return resumeSession(input.id, ctx.user.id); }),
+    takeControl: protectedProcedure.input(z.object({ id: z.string().min(1) })).mutation(async ({ ctx, input }) => { if (!(await db.getSession(input.id, ctx.user.id))) throw new TRPCError({ code: "NOT_FOUND", message: "Session not found" }); return takeSessionControl(input.id, ctx.user.id); }),
+    handBack: protectedProcedure.input(z.object({ id: z.string().min(1) })).mutation(async ({ ctx, input }) => { if (!(await db.getSession(input.id, ctx.user.id))) throw new TRPCError({ code: "NOT_FOUND", message: "Session not found" }); return handBackSessionControl(input.id, ctx.user.id); }),
+    stop: protectedProcedure.input(z.object({ id: z.string().min(1) })).mutation(async ({ ctx, input }) => { if (!(await db.getSession(input.id, ctx.user.id))) throw new TRPCError({ code: "NOT_FOUND", message: "Session not found" }); return stopSession(input.id, ctx.user.id); }),
   }),
   terminal: router({
     request: protectedProcedure.input(z.object({ projectId: z.string().min(1), sessionId: z.string().optional(), command: z.string().min(1).max(2000), cwd: z.string().max(512).optional() })).mutation(async ({ ctx, input }) => {
       if (!(await db.getProject(input.projectId))) throw new TRPCError({ code: "NOT_FOUND", message: "Project not found" });
-      try { return await requestCommand({ ...input, sessionId: input.sessionId ?? (await db.getControllingSession(input.projectId))?.id, requestedBy: ctx.user.id }); }
+      try { return await requestCommand({ ...input, sessionId: input.sessionId ?? (await db.getControllingSession(input.projectId, ctx.user.id))?.id, requestedBy: ctx.user.id }); }
       catch (error) { throw new TRPCError({ code: "PRECONDITION_FAILED", message: error instanceof Error ? error.message : "Command rejected" }); }
     }),
     get: protectedProcedure.input(z.object({ id: z.string().min(1) })).query(async ({ input }) => {
-      const command = await db.getCommand(input.id);
+      const command = await db.getCommand(input.id, ctx.user.id);
       if (!command) throw new TRPCError({ code: "NOT_FOUND", message: "Command not found" });
       return command;
     }),
@@ -69,7 +69,7 @@ export const appRouter = router({
   approvals: router({
     list: protectedProcedure.query(() => db.listApprovals()),
     decide: protectedProcedure.input(z.object({ id: z.string().min(1), decision: z.enum(["approved", "rejected"]), reason: z.string().max(500).optional() })).mutation(async ({ ctx, input }) => {
-      const approvals = await db.listApprovals();
+      const approvals = await db.listApprovals(ctx.user.id);
       const approval = approvals.find(item => item.id === input.id);
       if (!approval) throw new TRPCError({ code: "NOT_FOUND", message: "Approval request not found" });
       await db.updateApproval(input.id, { status: input.decision, decidedBy: ctx.user.id, reason: input.reason, decidedAt: new Date() });
@@ -79,7 +79,7 @@ export const appRouter = router({
       return { success: true } as const;
     }),
   }),
-  activity: router({ list: protectedProcedure.query(() => db.listActivity()) }),
+  activity: router({ list: protectedProcedure.query(({ ctx }) => db.listActivity(ctx.user.id)) }),
   capabilities: router({ requiresApproval: publicProcedure.input(z.object({ command: z.string() })).query(({ input }) => ({ requiresApproval: requiresApproval(input.command) })) }),
 });
 
