@@ -28,7 +28,7 @@ export default async function apiPath(req: Request, res: Response) {
   if (!ALLOWED_PATH(path)) return res.status(404).json({ state: "API_ROUTE_NOT_FOUND" });
 
   const host = first(req.headers.host).toLowerCase();
-  if (host !== "uarefake.space" && host !== "www.uarefake.space" && !host.endsWith(".vercel.app")) {
+  if (host !== "uarefake.space" && host !== "www.uarefake.space") {
     return res.status(400).json({ state: "UNTRUSTED_PUBLIC_HOST" });
   }
 
