@@ -80,18 +80,17 @@ export async function listSessions(ownerId: number, projectId?: string) {
   const db = await getDb();
   if (!db) return [];
   return projectId
-    ? db.select().from(workspaceSessions).where(eq(workspaceSessions.projectId, projectId)).orderBy(desc(workspaceSessions.lastSeenAt))
-    : db.select().from(workspaceSessions).orderBy(desc(workspaceSessions.lastSeenAt));
+    ? db.select().from(workspaceSessions).where(and(eq(workspaceSessions.projectId, projectId), eq(workspaceSessions.createdBy, ownerId))).orderBy(desc(workspaceSessions.lastSeenAt))
+    : db.select().from(workspaceSessions).where(eq(workspaceSessions.createdBy, ownerId)).orderBy(desc(workspaceSessions.lastSeenAt));
 }
-
 export async function listCommands(projectId?: string, ownerId?: number) {
   const db = await getDb();
   if (!db) return [];
-  return projectId
-    ? db.select().from(terminalCommands).where(eq(terminalCommands.projectId, projectId)).orderBy(desc(terminalCommands.createdAt)).limit(25)
-    : db.select().from(terminalCommands).orderBy(desc(terminalCommands.createdAt)).limit(25);
+  if (projectId && ownerId !== undefined) return db.select().from(terminalCommands).where(and(eq(terminalCommands.projectId, projectId), eq(terminalCommands.requestedBy, ownerId))).orderBy(desc(terminalCommands.createdAt)).limit(25);
+  if (projectId) return db.select().from(terminalCommands).where(eq(terminalCommands.projectId, projectId)).orderBy(desc(terminalCommands.createdAt)).limit(25);
+  if (ownerId !== undefined) return db.select().from(terminalCommands).where(eq(terminalCommands.requestedBy, ownerId)).orderBy(desc(terminalCommands.createdAt)).limit(25);
+  return [];
 }
-
 export async function getCommand(id: string, ownerId?: number) {
   const db = await getDb();
   if (!db) return undefined;
@@ -103,26 +102,24 @@ export async function listApprovals(ownerId: number, projectId?: string) {
   const db = await getDb();
   if (!db) return [];
   return projectId
-    ? db.select().from(approvalRequests).where(eq(approvalRequests.projectId, projectId)).orderBy(desc(approvalRequests.createdAt)).limit(20)
-    : db.select().from(approvalRequests).orderBy(desc(approvalRequests.createdAt)).limit(20);
+    ? db.select().from(approvalRequests).where(and(eq(approvalRequests.projectId, projectId), eq(approvalRequests.requestedBy, ownerId))).orderBy(desc(approvalRequests.createdAt)).limit(20)
+    : db.select().from(approvalRequests).where(eq(approvalRequests.requestedBy, ownerId)).orderBy(desc(approvalRequests.createdAt)).limit(20);
 }
-
 export async function listActivity(ownerId: number, projectId?: string) {
   const db = await getDb();
   if (!db) return [];
   return projectId
-    ? db.select().from(activityEvents).where(eq(activityEvents.projectId, projectId)).orderBy(desc(activityEvents.createdAt)).limit(40)
-    : db.select().from(activityEvents).orderBy(desc(activityEvents.createdAt)).limit(40);
+    ? db.select().from(activityEvents).where(and(eq(activityEvents.projectId, projectId), eq(activityEvents.actorId, ownerId))).orderBy(desc(activityEvents.createdAt)).limit(40)
+    : db.select().from(activityEvents).where(eq(activityEvents.actorId, ownerId)).orderBy(desc(activityEvents.createdAt)).limit(40);
 }
-
 export async function listEvidence(ownerId: number, projectId?: string) {
   const db = await getDb();
   if (!db) return [];
-  return projectId
-    ? db.select().from(evidence).where(eq(evidence.projectId, projectId)).orderBy(desc(evidence.createdAt)).limit(20)
-    : db.select().from(evidence).orderBy(desc(evidence.createdAt)).limit(20);
+  const ownedProjects = await db.select({ id: projects.id }).from(projects).where(eq(projects.createdBy, ownerId));
+  const ids = projectId ? ownedProjects.filter(project => project.id === projectId).map(project => project.id) : ownedProjects.map(project => project.id);
+  if (!ids.length) return [];
+  return db.select().from(evidence).where(inArray(evidence.projectId, ids)).orderBy(desc(evidence.createdAt)).limit(20);
 }
-
 export async function insertActivity(values: typeof activityEvents.$inferInsert) {
   const db = await getDb();
   if (!db) return;
