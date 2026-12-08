@@ -17,7 +17,9 @@ import { isUsableChatCompletion } from "../openaiResponse";
 import { executeSolvexJitArtifact, inspectSolvexReadiness, retrieveSolvexEvidence, retrieveSolvexJitArtifact, runSolvexVerification } from "../solvexAdapter";
 
 async function authenticate(req: Request) {
-  return sdk.authenticateRequest(req);
+  const user = await authenticateSolvexRequest(req);
+  if (!user) throw new Error("A valid SOLVEX tenant session is required");
+  return user;
 }
 
 function jsonRpc(id: unknown, result: unknown) {
