@@ -7,5 +7,5 @@ export { COOKIE_NAME, ONE_YEAR_MS } from "@shared/const";
 // issued for this application host rather than attempting to share .com cookies.
 export const startLogin = () => {
   const returnTo = window.location.pathname + window.location.search + window.location.hash;
-  window.location.assign(`/api/login?return_to=${encodeURIComponent(returnTo)}`);
+  window.location.assign(`/api/login?returnTo=${encodeURIComponent(returnTo)}`);
 };
