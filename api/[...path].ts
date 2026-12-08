@@ -1,5 +1,4 @@
 import type { IncomingMessage, ServerResponse } from "node:http";
-import { createApp } from "../server/_core/index";
 
 type GatewayRequest = IncomingMessage & { method: string; query: Record<string, string | string[] | undefined>; body?: unknown };
 interface GatewayResponse extends ServerResponse { status(code: number): this; json(body: unknown): this }
@@ -22,7 +21,7 @@ const LOCAL_APP_PATH = (path: string) =>
   path.startsWith("/api/terminal/") ||
   path.startsWith("/api/storage/");
 
-let localAppPromise: ReturnType<typeof createApp> | undefined;
+let localAppPromise: Promise<any> | undefined;
 
 function first(value: string | string[] | undefined): string {
   return (Array.isArray(value) ? value[0] : value ?? "").split(",")[0].trim();
@@ -51,9 +50,14 @@ export default async function apiPath(req: GatewayRequest, res: GatewayResponse)
     localUrl.pathname = path;
     if (incoming.pathname.includes("[...path]")) localUrl.searchParams.delete("path");
     req.url = localUrl.pathname + localUrl.search;
-    localAppPromise ??= createApp();
-    const localApp = await localAppPromise;
-    return localApp(req as any, res as any);
+    try {
+      localAppPromise ??= import("../dist/index.js").then(module => module.createApp());
+      const localApp = await localAppPromise;
+      return localApp(req as any, res as any);
+    } catch (error) {
+      console.error("[SOLVEX terminal API bootstrap]", error);
+      return res.status(500).json({ state: "TERMINAL_API_BOOTSTRAP_FAILED" });
+    }
   }
 
   const headers = new Headers();
