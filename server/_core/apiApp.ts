@@ -60,7 +60,7 @@ async function mcpHandler(req: Request, res: Response) {
       const result = await interruptCommand(String(args.commandId), actorId);
       return res.json(jsonRpc(id, { content: [{ type: "text", text: JSON.stringify(result) }] }));
     }
-    if (name === "activity_list") return res.json(jsonRpc(id, { content: [{ type: "text", text: JSON.stringify(await db.listActivity(args.projectId ? String(args.projectId) : undefined)) }] }));
+    if (name === "activity_list") return res.json(jsonRpc(id, { content: [{ type: "text", text: JSON.stringify(await db.listActivity(actorId, args.projectId ? String(args.projectId) : undefined)) }] }));
     if (name === "solvex_readiness") {
       const result = await inspectSolvexReadiness();
       await db.insertActivity({ id: nanoid(12), kind: "integration", title: "SOLVEX readiness inspected", detail: "Read the configured SOLVEX readiness endpoint", actorId });
