@@ -46,14 +46,15 @@ export function deriveProofStages(facts: ProofFacts): ProofStageView[] {
   const delivery = independent && facts.evidencePackageComplete && facts.customerDemoReady && facts.deliveryApproval === "APPROVED";
   const state = (passed: boolean, attempted: boolean, limitation: string): ProofState =>
     passed ? "PASS" : attempted ? "FAIL" : "BLOCKED";
-  return [
+  const stages: ProofStageView[] = [
     { stage: "GENERATED", state: generated ? "PASS" : "BLOCKED", limitation: generated ? null : "No hash-identified artifact." },
     { stage: "BUILT", state: state(built, generated && !facts.buildPassed, "Build has not passed."), limitation: built ? null : "Build evidence is missing or failed." },
     { stage: "FUNCTIONALLY_TESTED", state: state(functionallyTested, built && !!facts.functionalTestDigest, "Agreed functional tests have not passed for this digest."), limitation: functionallyTested ? null : "Functional test evidence is missing, failed, or bound to another digest." },
     { stage: "RUNTIME_VERIFIED", state: state(runtimeVerified, functionallyTested && !!facts.runtimeDigest, "Exact artifact digest has not been verified in bounded runtime."), limitation: runtimeVerified ? null : "Runtime evidence is missing, failed, or bound to another digest." },
     { stage: "INDEPENDENTLY_ASSESSED", state: facts.independentAssessment === "FAILED" ? "FAIL" : independent ? "PASS" : "UNVERIFIED", limitation: independent ? null : "Independent factual assessment is unavailable or not separate from worker execution." },
     { stage: "APPROVED_FOR_DELIVERY", state: delivery ? "PASS" : facts.deliveryApproval === "REJECTED" ? "FAIL" : "BLOCKED", limitation: delivery ? null : "Complete evidence package, customer demo readiness, and scoped human approval are all required." },
-  ].map((item) => ({ ...item, limitation: item.limitation ?? (facts.blockers?.join("; ") || null) }));
+  ];
+  return stages.map((item) => ({ ...item, limitation: item.limitation ?? (facts.blockers?.join("; ") || null) }));
 }
 export function isPurchaseEligible(facts: ProofFacts): boolean {
   const stages = deriveProofStages(facts);
