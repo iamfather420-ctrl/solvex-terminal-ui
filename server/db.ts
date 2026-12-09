@@ -260,6 +260,33 @@ export async function listProofStageEvents(problemId: string, tenantId: string) 
   return db.select().from(proofStageEvents).where(and(eq(proofStageEvents.problemId, problemId), eq(proofStageEvents.tenantId, tenantId))).orderBy(desc(proofStageEvents.createdAt)).limit(100);
 }
 
+export async function listSolutionJobs(problemId: string, tenantId: string) {
+  const db = await getDb();
+  if (!db) throw new Error("Database is not available");
+  return db.select().from(solutionJobs).where(and(
+    eq(solutionJobs.problemId, problemId),
+    eq(solutionJobs.tenantId, tenantId),
+  )).orderBy(desc(solutionJobs.createdAt)).limit(50);
+}
+
+export async function listSolutionArtifacts(jobId: string, tenantId: string) {
+  const db = await getDb();
+  if (!db) throw new Error("Database is not available");
+  return db.select({
+    id: solutionArtifacts.id,
+    jobId: solutionArtifacts.jobId,
+    tenantId: solutionArtifacts.tenantId,
+    artifactId: solutionArtifacts.artifactId,
+    sha256: solutionArtifacts.sha256,
+    sourceLocation: solutionArtifacts.sourceLocation,
+    generationStatus: solutionArtifacts.generationStatus,
+    createdAt: solutionArtifacts.createdAt,
+  }).from(solutionArtifacts).where(and(
+    eq(solutionArtifacts.jobId, jobId),
+    eq(solutionArtifacts.tenantId, tenantId),
+  )).orderBy(desc(solutionArtifacts.createdAt)).limit(50);
+}
+
 export async function getSolutionJob(id: string, tenantId: string, problemId: string) {
   const db = await getDb();
   if (!db) throw new Error("Database is not available");
