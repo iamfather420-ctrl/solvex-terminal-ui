@@ -38,6 +38,7 @@ export async function authenticateSolvexRequest(req: Request): Promise<User | nu
   await db.upsertUser({
     openId,
     tenantId,
+    tenantRole: payload.tenant?.role ?? null,
     email,
     name: [payload.user?.firstName, payload.user?.lastName].filter(Boolean).join(" ") || email,
     loginMethod: "solvex_oidc",
