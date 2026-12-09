@@ -259,3 +259,9 @@ export async function insertProofStageEvent(values: typeof proofStageEvents.$inf
   if (!db) throw new Error("Database is not available");
   await db.insert(proofStageEvents).values(values);
 }
+
+export async function createSolutionJob(values: typeof solutionJobs.$inferInsert) {
+  const db = await getDb();
+  if (!db) throw new Error("Database is not available");
+  await db.insert(solutionJobs).values(values);
+}
