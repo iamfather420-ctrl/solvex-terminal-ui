@@ -177,6 +177,12 @@ export const appRouter = router({
       })).mutation(async ({ ctx, input }) => {
         const tenantId = ctx.user.tenantId;
         if (!tenantId || !(await db.getCustomerProblem(input.problemId, tenantId))) throw new TRPCError({ code: "NOT_FOUND", message: "Problem not found." });
+        const needsJob = input.approvalType !== "REQUIREMENTS_SUBMISSION";
+        const needsArtifact = ["SANDBOX_EXECUTION", "EXTERNAL_INTEGRATION_TESTS", "CUSTOMER_DEMONSTRATION", "DELIVERY_APPROVAL"].includes(input.approvalType);
+        if ((needsJob && !input.jobId) || (needsArtifact && !input.artifactDigest)
+          || (input.approvalType === "REQUIREMENTS_SUBMISSION" && (input.jobId || input.artifactDigest))) {
+          throw new TRPCError({ code: "BAD_REQUEST", message: "Approval requires the exact operation scope; broad session approvals are not accepted." });
+        }
         if (input.jobId && !(await db.getSolutionJob(input.jobId, tenantId, input.problemId))) throw new TRPCError({ code: "NOT_FOUND", message: "Solution job not found." });
         if (input.artifactDigest && (!input.jobId || !(await db.getSolutionArtifact(input.jobId, tenantId, input.artifactDigest)))) {
           throw new TRPCError({ code: "NOT_FOUND", message: "Artifact digest is not registered to this tenant job." });
