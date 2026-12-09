@@ -133,6 +133,38 @@ export const appRouter = router({
         return { id, version, status: input.agreed ? "AGREED" as const : "PROPOSED" as const };
       }),
     }),
+    jobs: router({
+      create: protectedProcedure.input(z.object({ problemId: z.string().min(1) })).mutation(async ({ ctx, input }) => {
+        const tenantId = ctx.user.tenantId;
+        if (!tenantId || !(await db.getCustomerProblem(input.problemId, tenantId))) {
+          throw new TRPCError({ code: "NOT_FOUND", message: "Problem not found." });
+        }
+        const criteria = await db.listAcceptanceCriteria(input.problemId, tenantId);
+        if (criteria.length === 0 || criteria.some(item => item.status !== "AGREED" || !item.agreedByActorId)) {
+          throw new TRPCError({ code: "PRECONDITION_FAILED", message: "A solution job requires customer-agreed, measurable acceptance criteria." });
+        }
+        const approvals = await db.listProofOperationApprovals(tenantId, input.problemId);
+        const requirementsApproval = approvals.find(item =>
+          item.approvalType === "REQUIREMENTS_SUBMISSION" && item.status === "APPROVED"
+          && item.jobId === null && item.artifactDigest === null,
+        );
+        if (!requirementsApproval) {
+          throw new TRPCError({ code: "PRECONDITION_FAILED", message: "A tenant-scoped requirements-submission approval is required before creating a solution job." });
+        }
+        const id = nanoid(12);
+        await db.createSolutionJob({
+          id, tenantId, problemId: input.problemId, state: "ACCEPTANCE_CRITERIA_AGREED",
+          approvalReferences: JSON.stringify([requirementsApproval.id]),
+        });
+        await db.insertProofStageEvent({
+          id: nanoid(12), tenantId, problemId: input.problemId, jobId: id,
+          stage: "ACCEPTANCE_CRITERIA_AGREED", state: "PASS", actorId: ctx.user.id,
+          source: "CUSTOMER_AGREEMENT_AND_SCOPED_APPROVAL", linkedRecordId: requirementsApproval.id,
+          evidenceAvailable: 1, limitation: "Job created; artifact generation remains separately approval-gated.",
+        });
+        return { jobId: id, state: "ACCEPTANCE_CRITERIA_AGREED" as const };
+      }),
+    }),
     approvals: router({
       list: protectedProcedure.input(z.object({ problemId: z.string().min(1).optional() }).optional()).query(async ({ ctx, input }) => {
         if (!ctx.user.tenantId) throw new TRPCError({ code: "FORBIDDEN", message: "A verified tenant membership is required." });
