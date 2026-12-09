@@ -20,7 +20,7 @@ export function ProofStatusPanel() {
     { enabled: Boolean(selectedProblemId), retry: false },
   );
   const latestByStage = useMemo(() => {
-    const map = new Map<string, (typeof status.data extends Array<infer T> ? T : never)>();
+    const map = new Map<string, { id: string; state: string; source: string; evidenceAvailable: number; limitation: string | null }>();
     for (const event of status.data ?? []) {
       if (!map.has(event.stage)) map.set(event.stage, event);
     }
