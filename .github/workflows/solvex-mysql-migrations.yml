@@ -1,0 +1,69 @@
+name: SOLVEX MySQL schema migrations
+
+on:
+  workflow_dispatch:
+    inputs:
+      mode:
+        description: "Inspect the configured database first, or apply additive migrations 0004 and 0005"
+        required: true
+        type: choice
+        options:
+          - inspect
+          - apply
+        default: inspect
+      confirmation:
+        description: "For apply only, enter I_AUTHORIZE_SOLVEX_TERMINAL_MYSQL_MIGRATIONS"
+        required: false
+        type: string
+
+permissions:
+  contents: read
+
+concurrency:
+  group: solvex-terminal-mysql-schema-migrations
+  cancel-in-progress: false
+
+jobs:
+  migrate:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - name: Check out main
+        uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          ref: main
+          persist-credentials: false
+
+      - name: Set up Node.js
+        uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
+        with:
+          node-version: 22
+
+      - name: Install locked dependencies
+        run: |
+          corepack enable
+          corepack prepare pnpm@10.18.0 --activate
+          pnpm install --frozen-lockfile
+
+      - name: Validate migration runner syntax
+        run: node --check scripts/apply-solvex-migrations.mjs
+
+      - name: Inspect configured database (read only)
+        if: inputs.mode == 'inspect'
+        run: node scripts/apply-solvex-migrations.mjs --inspect
+        env:
+          DATABASE_URL: ${{ secrets.DATABASE_URL }}
+
+      - name: Apply additive migrations 0004 and 0005
+        if: inputs.mode == 'apply' && inputs.confirmation == 'I_AUTHORIZE_SOLVEX_TERMINAL_MYSQL_MIGRATIONS'
+        run: node scripts/apply-solvex-migrations.mjs --apply
+        env:
+          DATABASE_URL: ${{ secrets.DATABASE_URL }}
+          SOLVEX_MIGRATION_CONFIRMATION: ${{ inputs.confirmation }}
+
+      - name: Reject unconfirmed apply request
+        if: inputs.mode == 'apply' && inputs.confirmation != 'I_AUTHORIZE_SOLVEX_TERMINAL_MYSQL_MIGRATIONS'
+        run: |
+          echo "::error::Apply was not run. Re-dispatch with the exact confirmation phrase."
+          exit 1
