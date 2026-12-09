@@ -36,6 +36,13 @@
       "when": 1796820000000,
       "tag": "0004_proof_before_purchase_domain",
       "breakpoints": true
+    },
+    {
+      "idx": 5,
+      "version": "5",
+      "when": 1796820000001,
+      "tag": "0005_tenant_role",
+      "breakpoints": true
     }
   ]
 }
