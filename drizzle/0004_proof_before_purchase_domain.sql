@@ -1,4 +1,4 @@
-ALTER TABLE `users` ADD COLUMN `tenantId` varchar(128) NULL, ADD COLUMN `tenantRole` varchar(32) NULL;
+ALTER TABLE `users` ADD COLUMN `tenantId` varchar(128) NULL;
 --> statement-breakpoint
 CREATE TABLE `customer_problems` (`id` varchar(24) NOT NULL, `tenantId` varchar(128) NOT NULL, `requirements` text NOT NULL, `constraints` text NOT NULL, `desiredOutcomes` text NOT NULL, `confidentialityClassification` varchar(40) NOT NULL, `ownerId` int NOT NULL, `status` varchar(40) NOT NULL DEFAULT 'REQUIREMENTS_CAPTURED', `createdAt` timestamp NOT NULL DEFAULT CURRENT_TIMESTAMP, `updatedAt` timestamp NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP, PRIMARY KEY (`id`), KEY `customer_problems_tenant_owner_idx` (`tenantId`,`ownerId`));
 --> statement-breakpoint
