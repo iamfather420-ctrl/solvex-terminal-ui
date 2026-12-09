@@ -29,6 +29,13 @@
       "when": 1795970000000,
       "tag": "0003_paused_workspace_sessions",
       "breakpoints": true
+    },
+    {
+      "idx": 4,
+      "version": "5",
+      "when": 1796820000000,
+      "tag": "0004_proof_before_purchase_domain",
+      "breakpoints": true
     }
   ]
 }
