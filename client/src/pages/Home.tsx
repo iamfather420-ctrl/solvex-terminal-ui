@@ -150,8 +150,8 @@ export default function Home() {
 
         {sessionError && <p className="status-text status-blocked" role="alert">{sessionError}</p>}
         <SolvexProblemIntake />
-        <ProofWorkflowControls tenantRole={session?.tenant?.role} />
-        <ProofStatusPanel />
+        <ProofWorkflowControls tenantRole={session?.tenant?.role} authenticated={authenticated} />
+        <ProofStatusPanel authenticated={authenticated} />
 
         <section className="terminal-lifecycle panel">
           <div className="panel-topline">
