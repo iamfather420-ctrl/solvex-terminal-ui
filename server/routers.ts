@@ -105,6 +105,7 @@ export const appRouter = router({
           constraints: JSON.stringify(input.constraints), desiredOutcomes: JSON.stringify(input.desiredOutcomes),
           confidentialityClassification: input.confidentialityClassification, status: "REQUIREMENTS_CAPTURED",
         });
+        await db.insertProofStageEvent({ id: nanoid(12), tenantId, problemId: id, stage: "REQUIREMENTS_CAPTURED", state: "PASS", actorId: ctx.user.id, source: "AUTHENTICATED_INTAKE", linkedRecordId: id, evidenceAvailable: 1, limitation: "Problem intake only; no solution has been generated or verified." });
         await db.insertActivity({ id: nanoid(12), kind: "proof", title: "Customer problem captured", detail: `Problem ${id} captured under authenticated tenant ownership.`, actorId: ctx.user.id });
         return { id, status: "REQUIREMENTS_CAPTURED" as const };
       }),
