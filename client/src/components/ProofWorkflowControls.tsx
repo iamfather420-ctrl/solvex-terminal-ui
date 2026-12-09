@@ -12,6 +12,7 @@ const sampleRecord = {
 
 export function ProofWorkflowControls({ tenantRole, authenticated }: { tenantRole?: string; authenticated: boolean }) {
   const utils = trpc.useUtils();
+  const identity = trpc.proof.identity.useQuery(undefined, { enabled: authenticated, retry: false });
   const problems = trpc.proof.problems.list.useQuery(undefined, { enabled: authenticated, retry: false });
   const [problemId, setProblemId] = useState("");
   const selectedProblemId = problemId || problems.data?.[0]?.id || "";
@@ -51,7 +52,7 @@ export function ProofWorkflowControls({ tenantRole, authenticated }: { tenantRol
   const [recordJson, setRecordJson] = useState(JSON.stringify(sampleRecord, null, 2));
   const [message, setMessage] = useState("");
   const [error, setError] = useState("");
-  const role = tenantRole ?? "";
+  const role = identity.data?.tenantRole ?? tenantRole ?? "";
   const allCriteriaAgreed = Boolean(criteria.data?.length && criteria.data.every(item => item.status === "AGREED" && item.agreedByActorId));
   const approvalRows = approvals.data ?? [];
   const requirementsApproval = approvalRows.find(item => item.approvalType === "REQUIREMENTS_SUBMISSION" && item.status === "APPROVED");
@@ -84,7 +85,7 @@ export function ProofWorkflowControls({ tenantRole, authenticated }: { tenantRol
   });
 
   const busy = addCriterion.isPending || requestApproval.isPending || decideApproval.isPending || createJob.isPending || generate.isPending || execute.isPending;
-  const errors = [addCriterion.error, requestApproval.error, decideApproval.error, createJob.error, generate.error, execute.error, artifact.error, testRuns.error].filter(Boolean);
+  const errors = [identity.error, addCriterion.error, requestApproval.error, decideApproval.error, createJob.error, generate.error, execute.error, artifact.error, testRuns.error].filter(Boolean);
   const criteriaCount = criteria.data?.length ?? 0;
 
   const submitCriterion = async () => {
@@ -201,13 +202,13 @@ export function ProofWorkflowControls({ tenantRole, authenticated }: { tenantRol
                     <div style={{ fontSize: 11 }}>{item.approvalType} · {item.status}</div>
                     <div className="status-text">Approval {item.id} · requester {item.requestedBy} · job {item.jobId ?? "none"} · digest {item.artifactDigest ?? "none"}</div>
                   </div>
-                  {canReview && item.status === "PENDING" && (
+                  {canReview && identity.data?.userId !== item.requestedBy && item.status === "PENDING" && (
                     <div style={{ display: "flex", gap: 6 }}>
                       <button className="button button-small" type="button" disabled={busy} onClick={() => decideApproval.mutate({ id: item.id, decision: "APPROVED", reason: "Approved for this exact scoped operation." })}>Approve</button>
                       <button className="button button-small" type="button" disabled={busy} onClick={() => decideApproval.mutate({ id: item.id, decision: "REJECTED", reason: "Rejected by tenant reviewer." })}>Reject</button>
                     </div>
                   )}
-                  {item.status === "PENDING" && item.requestedBy && <span className="status-text">Requester cannot self-approve</span>}
+                  {item.status === "PENDING" && identity.data?.userId === item.requestedBy && <span className="status-text">Requester cannot self-approve</span>}
                 </div>
               ))}
             </div>
