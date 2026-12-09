@@ -119,3 +119,37 @@ button:disabled { cursor: not-allowed; opacity: .48; }
   .terminal-lifecycle-caption { display: none; }
   .uarefake-footer { flex-direction: column; font-size: 7px; }
 }
+
+.terminal-tenant-card { display: grid; grid-template-columns: repeat(4, minmax(0,1fr)); gap: 8px; margin: 12px 0; padding: 12px; border: 1px solid rgba(151,178,157,.2); border-radius: 6px; background: rgba(9,14,13,.55); }
+.terminal-tenant-card > div { min-width: 0; display: grid; gap: 6px; }
+.terminal-tenant-card span { color: #829187; font: 8px "IBM Plex Mono", monospace; letter-spacing: .12em; }
+.terminal-tenant-card strong { overflow-wrap: anywhere; color: #dce7dd; font-size: 10px; font-weight: 500; }
+.terminal-tenant-card code { color: #b8e895; font-size: 9px; }
+.terminal-tenant-card .tenant-ready { color: #b8e895; }
+.terminal-tenant-card .tenant-blocked { color: #e5b981; }
+.terminal-readiness-note { display: flex; align-items: center; gap: 9px; padding: 9px 11px; border: 1px solid rgba(151,178,157,.15); border-radius: 5px; background: rgba(255,255,255,.018); }
+.terminal-readiness-note p { margin: 0; color: #aab7ac; font-size: 10px; line-height: 1.45; }
+.terminal-readiness-indicator { width: 7px; height: 7px; flex: 0 0 auto; border-radius: 50%; background: #d9a66d; box-shadow: 0 0 10px rgba(217,166,109,.35); }
+.terminal-readiness-indicator.is-ready { background: #b8e895; box-shadow: 0 0 10px rgba(184,232,149,.45); }
+.terminal-intake-form { display: grid; gap: 11px; }
+.terminal-intake-form label { display: grid; gap: 6px; color: #c8d4ca; font-size: 11px; }
+.terminal-intake-form label span { display: inline; color: #819087; font-size: 9px; }
+.terminal-intake-form input, .terminal-intake-form textarea { width: 100%; min-width: 0; border: 1px solid rgba(151,178,157,.23); border-radius: 5px; padding: 10px 11px; color: #e5eee6; background: #0b1210; font: 11px "IBM Plex Mono", monospace; outline: none; resize: vertical; }
+.terminal-intake-form input:focus, .terminal-intake-form textarea:focus { border-color: rgba(184,232,149,.65); box-shadow: 0 0 0 2px rgba(184,232,149,.07); }
+.terminal-intake-form input::placeholder, .terminal-intake-form textarea::placeholder { color: #59665d; }
+.terminal-intake-form .button { display: inline-flex; align-items: center; justify-content: center; gap: 8px; justify-self: start; min-height: 39px; }
+.terminal-problem-history { margin-top: 22px; border-top: 1px solid rgba(151,178,157,.17); padding-top: 15px; }
+.terminal-problem-history .panel-title { display: flex; justify-content: space-between; gap: 10px; color: #9eae9f; font: 9px "IBM Plex Mono", monospace; letter-spacing: .1em; }
+.terminal-problem-history .panel-title span { color: #708076; }
+.terminal-problem-row { display: flex; justify-content: space-between; align-items: center; gap: 12px; padding: 11px 0; border-bottom: 1px solid rgba(151,178,157,.1); }
+.terminal-problem-row > div { display: grid; gap: 4px; min-width: 0; }
+.terminal-problem-row strong { color: #dce6dd; font-size: 11px; font-weight: 500; overflow-wrap: anywhere; }
+.terminal-problem-row small { color: #718076; font: 8px "IBM Plex Mono", monospace; overflow-wrap: anywhere; }
+.terminal-problem-row > span { flex: 0 0 auto; color: #e5b981; font: 8px "IBM Plex Mono", monospace; text-align: right; }
+.terminal-signout-link { display: inline-block; margin-top: 14px; color: #91a398; font-size: 10px; text-decoration: underline; text-underline-offset: 3px; }
+@media (max-width: 700px) {
+  .terminal-tenant-card { grid-template-columns: repeat(2, minmax(0,1fr)); }
+  .terminal-intake-form .button { width: 100%; }
+  .terminal-problem-row { align-items: flex-start; flex-direction: column; gap: 6px; }
+  .terminal-problem-row > span { text-align: left; }
+}
