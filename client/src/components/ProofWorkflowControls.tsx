@@ -202,7 +202,7 @@ export function ProofWorkflowControls({ tenantRole, authenticated }: { tenantRol
                     <div style={{ fontSize: 11 }}>{item.approvalType} · {item.status}</div>
                     <div className="status-text">Approval {item.id} · requester {item.requestedBy} · job {item.jobId ?? "none"} · digest {item.artifactDigest ?? "none"}</div>
                   </div>
-                  {canReview && identity.data?.userId !== item.requestedBy && item.status === "PENDING" && (
+                  {canReview && identity.data?.userId !== undefined && identity.data.userId !== item.requestedBy && item.status === "PENDING" && (
                     <div style={{ display: "flex", gap: 6 }}>
                       <button className="button button-small" type="button" disabled={busy} onClick={() => decideApproval.mutate({ id: item.id, decision: "APPROVED", reason: "Approved for this exact scoped operation." })}>Approve</button>
                       <button className="button button-small" type="button" disabled={busy} onClick={() => decideApproval.mutate({ id: item.id, decision: "REJECTED", reason: "Rejected by tenant reviewer." })}>Reject</button>
