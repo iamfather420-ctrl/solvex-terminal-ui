@@ -1,14 +1,27 @@
-# Shared Workspace
+# UAREFAKE — SOLVEX Terminal
 
-React / Express / tRPC / Drizzle starter, adapted from the Sandbox web-db-user template.
+The public terminal interface for the SOLVEX Infinite Space Solution Engine.
 
-- `pnpm dev`: development server; honors `PORT` (default 3000).
-- `pnpm build` / `pnpm start`: build and serve `dist/index.js` and `dist/public/`.
-- `pnpm db:migrate`: apply checked-in migrations. `pnpm db:push`: generate and apply new schema changes.
-- `pnpm check` / `pnpm test`: types and application tests.
+## Operating boundary
 
-Start with the Webdev skill's default-template guide. Platform login, storage, payments and service contracts live in its shared references; read the relevant capability before extending its helper.
+- Accepts real enterprise problems through tenant-authenticated intake.
+- Confirms the tenant session and enterprise persistence readiness before enabling submission.
+- Persists problem records for authorized human review.
+- Keeps authorization, solution generation, execution, independent verification, evidence, and release as separate stages.
+- Does not present an unconfigured shell runner, browser adapter, or external AI agent as an operational SOLVEX capability.
 
-`server/_core/publicConfig.ts` exposes only named public runtime values. Private keys stay server-side. The platform serves managed `/manus-storage/` assets; the application does not register a second proxy.
+## Architecture
 
-Platform configuration is readable and editable through `webdev.config`. Default settings are initial values, not enforced constraints. The agent may modify the files, commands and configuration or follow the flexible guide for another stack.
+- **Frontend:** React + Vite, deployed on Vercel at `uarefake.space`.
+- **Enterprise identity and API:** same-origin gateway to the existing Render Kinetic service.
+- **Engine execution:** remains on the separate Render Kinetic service; the Vercel frontend is not the execution engine.
+- **Domain boundary:** this repository serves `uarefake.space`. It does not configure or deploy `uarefake.com`.
+
+## Development
+
+- `pnpm dev` — local development server.
+- `pnpm build` — production frontend and API build.
+- `pnpm check` — TypeScript validation.
+- `pnpm test` — test suite.
+
+Problem submission is not solution execution. Any later stage must be backed by its own authorized API response and evidence.
