@@ -5,6 +5,7 @@ import { TRPCError } from "@trpc/server";
 import { z } from "zod";
 import { nanoid } from "nanoid";
 import * as db from "./db";
+import * as proofDb from "./proofDb";
 import { requiresApproval, requestCommand, executeApprovedCommand, interruptCommand, pauseSession, resumeSession, takeSessionControl, handBackSessionControl, stopSession, runnerStatus } from "./terminal";
 
 const statusCatalog = {
@@ -172,6 +173,56 @@ export const appRouter = router({
       const tenantId = ctx.user.tenantId;
       if (!tenantId || !(await db.getCustomerProblem(input.problemId, tenantId))) throw new TRPCError({ code: "NOT_FOUND", message: "Problem not found." });
       return db.listProofStageEvents(input.problemId, tenantId);
+    }),
+  }),
+  proof: router({
+    createProblem: protectedProcedure.input(z.object({
+      title: z.string().min(3).max(300),
+      requirements: z.string().min(20).max(20000),
+      constraints: z.string().max(12000).default(""),
+      desiredOutcomes: z.string().max(12000).default(""),
+      confidentialityClassification: z.enum(["PUBLIC", "INTERNAL", "CONFIDENTIAL", "RESTRICTED"]).default("INTERNAL"),
+      acceptanceCriteria: z.array(z.object({
+        criterionText: z.string().min(5).max(3000),
+        measurableTestMethod: z.string().min(5).max(3000),
+      })).max(30).default([]),
+    })).mutation(async ({ ctx, input }) => {
+      if (!ctx.tenantId) throw new TRPCError({ code: "FORBIDDEN", message: "Verified tenant membership is required." });
+      try {
+        return await proofDb.createCustomerProblem({
+          ...input, tenantId: ctx.tenantId, ownerId: ctx.user.id,
+          criteria: input.acceptanceCriteria,
+        });
+      } catch (error) {
+        throw new TRPCError({ code: "PRECONDITION_FAILED", message: error instanceof Error ? error.message : "Proof intake blocked." });
+      }
+    }),
+    listProblems: protectedProcedure.query(async ({ ctx }) => {
+      if (!ctx.tenantId) throw new TRPCError({ code: "FORBIDDEN", message: "Verified tenant membership is required." });
+      return proofDb.listCustomerProblems(ctx.tenantId, ctx.user.id);
+    }),
+    stageEvents: protectedProcedure.input(z.object({ problemId: z.string().min(1) })).query(async ({ ctx, input }) => {
+      if (!ctx.tenantId) throw new TRPCError({ code: "FORBIDDEN", message: "Verified tenant membership is required." });
+      const problems = await proofDb.listCustomerProblems(ctx.tenantId, ctx.user.id);
+      if (!problems.some(problem => problem.id === input.problemId)) throw new TRPCError({ code: "NOT_FOUND", message: "Problem not found." });
+      return proofDb.listProofStageEvents(ctx.tenantId, input.problemId);
+    }),
+    requestApproval: protectedProcedure.input(z.object({
+      problemId: z.string().min(1), jobId: z.string().min(1), artifactDigest: z.string().regex(/^[a-f0-9]{64}$/i).nullable(),
+      approvalType: z.enum(["REQUIREMENTS_SUBMISSION", "ARTIFACT_GENERATION", "SANDBOX_EXECUTION", "EXTERNAL_INTEGRATION_TESTS", "CUSTOMER_DEMONSTRATION", "DELIVERY_APPROVAL"]),
+    })).mutation(async ({ ctx, input }) => {
+      if (!ctx.tenantId) throw new TRPCError({ code: "FORBIDDEN", message: "Verified tenant membership is required." });
+      try { return await proofDb.requestProofApproval({ ...input, tenantId: ctx.tenantId, requestedBy: ctx.user.id }); }
+      catch (error) { throw new TRPCError({ code: "PRECONDITION_FAILED", message: error instanceof Error ? error.message : "Approval request blocked." }); }
+    }),
+    decideApproval: protectedProcedure.input(z.object({
+      id: z.string().min(1), decision: z.enum(["APPROVED", "REJECTED"]), reason: z.string().min(3).max(1000),
+    })).mutation(async ({ ctx, input }) => {
+      if (!ctx.tenantId || !["OWNER", "ADMIN"].includes(ctx.tenantRole ?? "")) {
+        throw new TRPCError({ code: "FORBIDDEN", message: "An active tenant OWNER or ADMIN membership is required." });
+      }
+      try { return await proofDb.decideProofApproval({ ...input, tenantId: ctx.tenantId, reviewerId: ctx.user.id }); }
+      catch (error) { throw new TRPCError({ code: "PRECONDITION_FAILED", message: error instanceof Error ? error.message : "Approval decision blocked." }); }
     }),
   }),
   activity: router({ list: protectedProcedure.query(({ ctx }) => db.listActivity(ctx.user.id)) }),
