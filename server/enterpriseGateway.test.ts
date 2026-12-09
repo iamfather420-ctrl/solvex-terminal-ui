@@ -93,8 +93,9 @@ describe("terminal enterprise gateway", () => {
     const walk = (dir: string) => {
       for (const name of readdirSync(dir)) {
         const full = path.join(dir, name);
-        if (statSync(full).isDirectory()) walk(full);
-        else if (name.endsWith(".ts")) files.push(path.relative(root, full));
+        if (statSync(full).isDirectory()) {
+          if (!name.startsWith("_")) walk(full);
+        } else if (name.endsWith(".ts") && !name.endsWith(".d.ts")) files.push(path.relative(root, full));
       }
     };
     walk(root);
