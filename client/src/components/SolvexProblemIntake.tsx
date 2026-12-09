@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect, useState, type FormEvent } from "react";
 import { AlertTriangle, ArrowUpRight, LockKeyhole, RefreshCw, ShieldCheck } from "lucide-react";
 
 type TenantSession = {
@@ -83,7 +83,7 @@ export function SolvexProblemIntake() {
     void load();
   }, []);
 
-  const submit = async (event: React.FormEvent) => {
+  const submit = async (event: FormEvent) => {
     event.preventDefault();
     if (!ready || !session) {
       setError("Submission is blocked until tenant identity and persistence are verified.");
