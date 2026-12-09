@@ -136,6 +136,13 @@ export const appRouter = router({
       }),
     }),
     jobs: router({
+      list: protectedProcedure.input(z.object({ problemId: z.string().min(1) })).query(async ({ ctx, input }) => {
+        const tenantId = ctx.user.tenantId;
+        if (!tenantId || !(await db.getCustomerProblem(input.problemId, tenantId))) {
+          throw new TRPCError({ code: "NOT_FOUND", message: "Problem not found." });
+        }
+        return db.listSolutionJobs(input.problemId, tenantId);
+      }),
       create: protectedProcedure.input(z.object({ problemId: z.string().min(1) })).mutation(async ({ ctx, input }) => {
         const tenantId = ctx.user.tenantId;
         if (!tenantId || !(await db.getCustomerProblem(input.problemId, tenantId))) {
@@ -250,6 +257,13 @@ export const appRouter = router({
       }),
     }),
     artifacts: router({
+      list: protectedProcedure.input(z.object({ problemId: z.string().min(1), jobId: z.string().min(1) })).query(async ({ ctx, input }) => {
+        const tenantId = ctx.user.tenantId;
+        if (!tenantId || !(await db.getSolutionJob(input.jobId, tenantId, input.problemId))) {
+          throw new TRPCError({ code: "NOT_FOUND", message: "Tenant-owned solution job not found." });
+        }
+        return db.listSolutionArtifacts(input.jobId, tenantId);
+      }),
       get: protectedProcedure.input(z.object({
         problemId: z.string().min(1), jobId: z.string().min(1), artifactDigest: z.string().regex(/^[a-f0-9]{64}$/i),
       })).query(async ({ ctx, input }) => {
