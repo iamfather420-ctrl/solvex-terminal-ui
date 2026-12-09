@@ -232,6 +232,28 @@ export async function decideProofOperationApproval(input: {
   }).where(and(eq(proofOperationApprovals.id, input.id), eq(proofOperationApprovals.tenantId, input.tenantId), eq(proofOperationApprovals.status, "PENDING")));
   return result;
 }
+export async function consumeProofOperationApproval(input: {
+  id: string; tenantId: string; problemId: string; jobId: string;
+  artifactDigest: string | null; approvalType: "ARTIFACT_GENERATION" | "SANDBOX_EXECUTION";
+}) {
+  const db = await getDb();
+  if (!db) throw new Error("Database is not available");
+  const result = await db.update(proofOperationApprovals).set({
+    status: "REVOKED", reason: "Consumed for one authorized operation.", decidedAt: new Date(),
+  }).where(and(
+    eq(proofOperationApprovals.id, input.id),
+    eq(proofOperationApprovals.tenantId, input.tenantId),
+    eq(proofOperationApprovals.problemId, input.problemId),
+    eq(proofOperationApprovals.jobId, input.jobId),
+    input.artifactDigest === null
+      ? eq(proofOperationApprovals.artifactDigest, null)
+      : eq(proofOperationApprovals.artifactDigest, input.artifactDigest),
+    eq(proofOperationApprovals.approvalType, input.approvalType),
+    eq(proofOperationApprovals.status, "APPROVED"),
+  ));
+  return Number((result as unknown as { affectedRows?: number }).affectedRows ?? 0) === 1;
+}
+
 export async function listProofStageEvents(problemId: string, tenantId: string) {
   const db = await getDb();
   if (!db) throw new Error("Database is not available");
