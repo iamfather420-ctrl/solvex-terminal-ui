@@ -109,7 +109,11 @@ export async function executeSolvexJitArtifact(input: { artifact: SolvexJitArtif
     headers: { authorization: `Bearer ${executionToken()}` },
     body: JSON.stringify({ source: input.artifact.source, expectedSha256: input.artifact.sha256, record: input.record }),
   });
-  return { ...body, artifactSha256: input.artifact.sha256 };
+  const returnedDigest = typeof body.artifactSha256 === "string" ? body.artifactSha256.toLowerCase() : null;
+  if (returnedDigest !== input.artifact.sha256.toLowerCase()) {
+    throw new SolvexAdapterError("Kinetic execution receipt did not return the exact artifact digest.");
+  }
+  return body;
 }
 
 /** Invokes the real Kinetic execution/verification path and binds its generated artifact digest. */
