@@ -88,6 +88,7 @@ export const appRouter = router({
   }),
 
   proof: router({
+    identity: protectedProcedure.query(({ ctx }) => ({ userId: ctx.user.id, tenantRole: ctx.tenantRole ?? null })),
     problems: router({
       list: protectedProcedure.query(async ({ ctx }) => {
         if (!ctx.user.tenantId) throw new TRPCError({ code: "FORBIDDEN", message: "A verified tenant membership is required." });
