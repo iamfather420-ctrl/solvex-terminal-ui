@@ -10,9 +10,9 @@ const sampleRecord = {
   outcomeMeasure: "synthetic sample",
 };
 
-export function ProofWorkflowControls({ tenantRole }: { tenantRole?: string }) {
+export function ProofWorkflowControls({ tenantRole, authenticated }: { tenantRole?: string; authenticated: boolean }) {
   const utils = trpc.useUtils();
-  const problems = trpc.proof.problems.list.useQuery(undefined, { retry: false });
+  const problems = trpc.proof.problems.list.useQuery(undefined, { enabled: authenticated, retry: false });
   const [problemId, setProblemId] = useState("");
   const selectedProblemId = problemId || problems.data?.[0]?.id || "";
   const criteria = trpc.proof.criteria.list.useQuery(
