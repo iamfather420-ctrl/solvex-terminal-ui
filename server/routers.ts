@@ -211,16 +211,26 @@ export const appRouter = router({
         if (!consumedGenerationApproval) {
           throw new TRPCError({ code: "PRECONDITION_FAILED", message: "Generation approval was already consumed or is no longer active." });
         }
-        const parseList = (value: string): string[] => {
+        const parseList = (value: string, limit: number): string[] => {
           try {
             const parsed: unknown = JSON.parse(value);
-            return Array.isArray(parsed) ? parsed.filter((item): item is string => typeof item === "string").slice(0, 40) : [];
+            return Array.isArray(parsed)
+              ? parsed.filter((item): item is string => typeof item === "string" && Boolean(item.trim()))
+                .map(item => item.trim().slice(0, 300)).slice(0, limit)
+              : [];
           } catch { return []; }
         };
+        const constraints = parseList(problem.constraints, 16);
+        const desiredOutcomes = parseList(problem.desiredOutcomes, 12);
         const agreedCriteriaText = criteria.map((item, index) =>
           `Criterion ${index + 1}: ${item.criterionText}\nMeasurable test method: ${item.measurableTestMethod}`,
-        ).join("\n\n").slice(0, 12000);
-        const generationDescription = `${problem.requirements}\n\nCUSTOMER-AGREED ACCEPTANCE CRITERIA\n${agreedCriteriaText}`.slice(0, 20000);
+        ).join("\n\n").slice(0, 5000);
+        const generationDescription = [
+          problem.requirements.slice(0, 5000),
+          `Constraints: ${constraints.join("; ")}`.slice(0, 1000),
+          `Desired outcomes: ${desiredOutcomes.join("; ")}`.slice(0, 1000),
+          `CUSTOMER-AGREED ACCEPTANCE CRITERIA\n${agreedCriteriaText}`,
+        ].join("\n\n").slice(0, 12000);
         let generated;
         try {
           generated = await retrieveSolvexJitArtifact({
@@ -228,8 +238,8 @@ export const appRouter = router({
             description: generationDescription,
             category: "customer-provided",
             tenantId,
-            constraints: parseList(problem.constraints),
-            desiredOutcomes: parseList(problem.desiredOutcomes),
+            constraints,
+            desiredOutcomes,
           });
         } catch (error) {
           throw new TRPCError({ code: "PRECONDITION_FAILED", message: error instanceof Error ? error.message : "SOLVEX artifact generation failed closed." });
