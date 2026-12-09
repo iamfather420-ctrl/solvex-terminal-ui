@@ -145,6 +145,10 @@ export const appRouter = router({
       })).mutation(async ({ ctx, input }) => {
         const tenantId = ctx.user.tenantId;
         if (!tenantId || !(await db.getCustomerProblem(input.problemId, tenantId))) throw new TRPCError({ code: "NOT_FOUND", message: "Problem not found." });
+        if (input.jobId && !(await db.getSolutionJob(input.jobId, tenantId, input.problemId))) throw new TRPCError({ code: "NOT_FOUND", message: "Solution job not found." });
+        if (input.artifactDigest && (!input.jobId || !(await db.getSolutionArtifact(input.jobId, tenantId, input.artifactDigest)))) {
+          throw new TRPCError({ code: "NOT_FOUND", message: "Artifact digest is not registered to this tenant job." });
+        }
         const id = nanoid(12);
         await db.createProofOperationApproval({
           id, tenantId, problemId: input.problemId, jobId: input.jobId,
@@ -165,6 +169,9 @@ export const appRouter = router({
         if (!approval) throw new TRPCError({ code: "NOT_FOUND", message: "Approval not found." });
         if (approval.requestedBy === ctx.user.id) {
           throw new TRPCError({ code: "FORBIDDEN", message: "The requester cannot approve their own protected operation." });
+        }
+        if (approval.approvalType === "DELIVERY_APPROVAL" && !["OWNER", "ADMIN"].includes(ctx.user.tenantRole ?? "")) {
+          throw new TRPCError({ code: "FORBIDDEN", message: "Delivery approval requires an OWNER or ADMIN tenant membership." });
         }
         await db.decideProofOperationApproval({ id: input.id, tenantId, decidedBy: ctx.user.id, status: input.decision, reason: input.reason });
         return { id: input.id, status: input.decision };
