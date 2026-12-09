@@ -157,12 +157,14 @@ export const appRouter = router({
         id: z.string().min(1), decision: z.enum(["APPROVED", "REJECTED"]), reason: z.string().min(3).max(1000),
       })).mutation(async ({ ctx, input }) => {
         const tenantId = ctx.user.tenantId;
-        if (!tenantId) throw new TRPCError({ code: "FORBIDDEN", message: "A verified tenant membership is required." });
+        if (!tenantId || !["OWNER", "ADMIN"].includes(ctx.tenantRole ?? "")) {
+          throw new TRPCError({ code: "FORBIDDEN", message: "An active tenant OWNER or ADMIN membership is required to decide protected approvals." });
+        }
         const rows = await db.listProofOperationApprovals(tenantId);
         const approval = rows.find(item => item.id === input.id);
         if (!approval) throw new TRPCError({ code: "NOT_FOUND", message: "Approval not found." });
-        if (approval.requestedBy === ctx.user.id && approval.approvalType === "DELIVERY_APPROVAL") {
-          throw new TRPCError({ code: "FORBIDDEN", message: "Delivery approval requires a different authorized reviewer." });
+        if (approval.requestedBy === ctx.user.id) {
+          throw new TRPCError({ code: "FORBIDDEN", message: "The requester cannot approve their own protected operation." });
         }
         await db.decideProofOperationApproval({ id: input.id, tenantId, decidedBy: ctx.user.id, status: input.decision, reason: input.reason });
         return { id: input.id, status: input.decision };
