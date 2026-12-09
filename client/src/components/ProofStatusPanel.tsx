@@ -11,13 +11,13 @@ const stages = [
   ["APPROVED_FOR_DELIVERY", "Approved for delivery", "An authorized human accepted the evidence package."],
 ] as const;
 
-export function ProofStatusPanel() {
+export function ProofStatusPanel({ authenticated }: { authenticated: boolean }) {
   const [problemId, setProblemId] = useState("");
-  const problems = trpc.proof.problems.list.useQuery(undefined, { retry: false });
+  const problems = trpc.proof.problems.list.useQuery(undefined, { enabled: authenticated, retry: false });
   const selectedProblemId = problemId || problems.data?.[0]?.id || "";
   const status = trpc.proof.status.useQuery(
     { problemId: selectedProblemId },
-    { enabled: Boolean(selectedProblemId), retry: false },
+    { enabled: Boolean(authenticated && selectedProblemId), retry: false },
   );
   const latestByStage = useMemo(() => {
     const map = new Map<string, { id: string; state: string; source: string; actorId: number | null; linkedRecordId: string | null; createdAt: Date; evidenceAvailable: number; limitation: string | null }>();
