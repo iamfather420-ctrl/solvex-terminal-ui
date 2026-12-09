@@ -153,6 +153,13 @@ export const appRouter = router({
         if (!requirementsApproval) {
           throw new TRPCError({ code: "PRECONDITION_FAILED", message: "A tenant-scoped requirements-submission approval is required before creating a solution job." });
         }
+        const consumedRequirementsApproval = await db.consumeProofOperationApproval({
+          id: requirementsApproval.id, tenantId, problemId: input.problemId, jobId: null,
+          artifactDigest: null, approvalType: "REQUIREMENTS_SUBMISSION",
+        });
+        if (!consumedRequirementsApproval) {
+          throw new TRPCError({ code: "PRECONDITION_FAILED", message: "Requirements approval was already consumed or is no longer active." });
+        }
         const id = nanoid(12);
         await db.createSolutionJob({
           id, tenantId, problemId: input.problemId, state: "ACCEPTANCE_CRITERIA_AGREED",
