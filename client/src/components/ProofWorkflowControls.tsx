@@ -1,5 +1,5 @@
 import { useMemo, useState } from "react";
-import { AlertCircle, CheckCircle2, Circle, Play, ShieldCheck } from "lucide-react";
+import { AlertCircle, Play, ShieldCheck } from "lucide-react";
 import { trpc } from "@/lib/trpc";
 
 const sampleRecord = {
@@ -10,7 +10,7 @@ const sampleRecord = {
   outcomeMeasure: "synthetic sample",
 };
 
-export function ProofWorkflowControls() {
+export function ProofWorkflowControls({ tenantRole }: { tenantRole?: string }) {
   const utils = trpc.useUtils();
   const problems = trpc.proof.problems.list.useQuery(undefined, { retry: false });
   const [problemId, setProblemId] = useState("");
@@ -51,7 +51,7 @@ export function ProofWorkflowControls() {
   const [recordJson, setRecordJson] = useState(JSON.stringify(sampleRecord, null, 2));
   const [message, setMessage] = useState("");
   const [error, setError] = useState("");
-  const role = (typeof window !== "undefined" ? document.documentElement.getAttribute("data-tenant-role") : "") ?? "";
+  const role = tenantRole ?? "";
   const allCriteriaAgreed = Boolean(criteria.data?.length && criteria.data.every(item => item.status === "AGREED" && item.agreedByActorId));
   const approvalRows = approvals.data ?? [];
   const requirementsApproval = approvalRows.find(item => item.approvalType === "REQUIREMENTS_SUBMISSION" && item.status === "APPROVED");
