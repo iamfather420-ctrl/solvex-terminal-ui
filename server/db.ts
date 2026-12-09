@@ -233,8 +233,8 @@ export async function decideProofOperationApproval(input: {
   return result;
 }
 export async function consumeProofOperationApproval(input: {
-  id: string; tenantId: string; problemId: string; jobId: string;
-  artifactDigest: string | null; approvalType: "ARTIFACT_GENERATION" | "SANDBOX_EXECUTION";
+  id: string; tenantId: string; problemId: string; jobId: string | null;
+  artifactDigest: string | null; approvalType: "REQUIREMENTS_SUBMISSION" | "ARTIFACT_GENERATION" | "SANDBOX_EXECUTION";
 }) {
   const db = await getDb();
   if (!db) throw new Error("Database is not available");
@@ -244,7 +244,7 @@ export async function consumeProofOperationApproval(input: {
     eq(proofOperationApprovals.id, input.id),
     eq(proofOperationApprovals.tenantId, input.tenantId),
     eq(proofOperationApprovals.problemId, input.problemId),
-    eq(proofOperationApprovals.jobId, input.jobId),
+    input.jobId === null ? isNull(proofOperationApprovals.jobId) : eq(proofOperationApprovals.jobId, input.jobId),
     input.artifactDigest === null
       ? isNull(proofOperationApprovals.artifactDigest)
       : eq(proofOperationApprovals.artifactDigest, input.artifactDigest),
