@@ -40,6 +40,7 @@ export async function authenticateSolvexRequest(req: Request): Promise<User | nu
     email,
     name: [payload.user?.firstName, payload.user?.lastName].filter(Boolean).join(" ") || email,
     loginMethod: "solvex_oidc",
+    tenantId,
     lastSignedIn: new Date(),
   });
   return (await db.getUserByOpenId(openId)) ?? null;
@@ -49,11 +50,12 @@ export type TrpcContext = {
   req: CreateExpressContextOptions["req"];
   res: CreateExpressContextOptions["res"];
   user: User | null;
+  tenantId: string | null;
 };
 
 export async function createContext(opts: CreateExpressContextOptions): Promise<TrpcContext> {
   let user: User | null = null;
   try { user = await authenticateSolvexRequest(opts.req); }
   catch (error) { console.warn("[SOLVEX auth] Session validation unavailable:", error instanceof Error ? error.message : "unknown error"); }
-  return { req: opts.req, res: opts.res, user };
+  return { req: opts.req, res: opts.res, user, tenantId: user?.tenantId ?? null };
 }
