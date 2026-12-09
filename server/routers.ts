@@ -217,11 +217,15 @@ export const appRouter = router({
             return Array.isArray(parsed) ? parsed.filter((item): item is string => typeof item === "string").slice(0, 40) : [];
           } catch { return []; }
         };
+        const agreedCriteriaText = criteria.map((item, index) =>
+          `Criterion ${index + 1}: ${item.criterionText}\nMeasurable test method: ${item.measurableTestMethod}`,
+        ).join("\n\n").slice(0, 12000);
+        const generationDescription = `${problem.requirements}\n\nCUSTOMER-AGREED ACCEPTANCE CRITERIA\n${agreedCriteriaText}`.slice(0, 20000);
         let generated;
         try {
           generated = await retrieveSolvexJitArtifact({
             title: problem.requirements.slice(0, 300),
-            description: problem.requirements,
+            description: generationDescription,
             category: "customer-provided",
             tenantId,
             constraints: parseList(problem.constraints),
