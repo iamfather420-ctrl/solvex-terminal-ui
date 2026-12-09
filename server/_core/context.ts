@@ -27,6 +27,7 @@ export async function authenticateSolvexRequest(req: Request): Promise<User | nu
     signed_token?: string;
   };
   const tenantId = payload.tenant?.tenant_id;
+  (req as Request & { tenantRole?: string }).tenantRole = payload.tenant?.role ?? null;
   const userId = payload.tenant?.user_id ?? payload.user?.id;
   const email = payload.tenant?.email ?? payload.user?.email;
   if (!tenantId || userId === undefined || !email || !payload.signed_token) return null;
