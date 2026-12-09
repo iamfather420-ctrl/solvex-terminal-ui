@@ -20,7 +20,7 @@ export function ProofStatusPanel() {
     { enabled: Boolean(selectedProblemId), retry: false },
   );
   const latestByStage = useMemo(() => {
-    const map = new Map<string, { id: string; state: string; source: string; evidenceAvailable: number; limitation: string | null }>();
+    const map = new Map<string, { id: string; state: string; source: string; actorId: number | null; linkedRecordId: string | null; createdAt: Date; evidenceAvailable: number; limitation: string | null }>();
     for (const event of status.data ?? []) {
       if (!map.has(event.stage)) map.set(event.stage, event);
     }
@@ -67,9 +67,10 @@ export function ProofStatusPanel() {
                     </div>
                     <p style={{ color: "var(--muted)", fontSize: 10, margin: "4px 0" }}>{explanation}</p>
                     <p style={{ color: "var(--dim)", font: "9px 'IBM Plex Mono'", margin: 0, overflowWrap: "anywhere" }}>
-                      {event ? `Record ${event.id} · ${event.source} · evidence ${event.evidenceAvailable ? "available" : "not recorded"}` : "No linked evidence record · next action: complete prior authorized workflow stage"}
+                      {event ? `Record ${event.id} · linked ${event.linkedRecordId ?? "none"} · ${event.source} · actor ${event.actorId ?? "system"} · ${new Date(event.createdAt).toLocaleString()} · evidence ${event.evidenceAvailable ? "available" : "not recorded"}` : "No linked evidence record · timestamp not recorded · actor not recorded"}
                     </p>
                     {event?.limitation && <p style={{ color: "var(--amber)", fontSize: 10, margin: "5px 0 0" }}>Limitation: {event.limitation}</p>}
+                    <p style={{ color: "var(--muted)", fontSize: 10, margin: "5px 0 0" }}>Next permitted action: {passed ? "Review the next stage prerequisites." : "Resolve the displayed blocker; no higher stage is implied."}</p>
                   </div>
                 </div>
               );
