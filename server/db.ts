@@ -45,7 +45,7 @@ export async function upsertUser(user: InsertUser): Promise<void> {
   if (!db) throw new Error("Database is not available");
   const values: InsertUser = { openId: user.openId };
   const updateSet: Record<string, unknown> = {};
-  for (const field of ["tenantId", "name", "email", "loginMethod"] as const) {
+  for (const field of ["tenantId", "tenantRole", "name", "email", "loginMethod"] as const) {
     if (user[field] !== undefined) { values[field] = user[field] ?? null; updateSet[field] = user[field] ?? null; }
   }
   if (user.lastSignedIn !== undefined) { values.lastSignedIn = user.lastSignedIn; updateSet.lastSignedIn = user.lastSignedIn; }
