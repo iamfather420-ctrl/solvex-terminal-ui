@@ -1,7 +1,7 @@
 import { and, desc, eq, inArray } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/mysql2";
 import mysql from "mysql2/promise";
-import { InsertUser, User, activityEvents, approvalRequests, evidence, projects, terminalCommands, users, workspaceSessions, customerProblems, acceptanceCriteria, proofOperationApprovals, proofStageEvents, solutionJobs, solutionArtifacts } from "../drizzle/schema";
+import { InsertUser, User, activityEvents, approvalRequests, evidence, projects, terminalCommands, users, workspaceSessions, customerProblems, acceptanceCriteria, proofOperationApprovals, proofStageEvents, solutionJobs, solutionArtifacts, proofTestRuns } from "../drizzle/schema";
 import { ENV } from './_core/env';
 
 const IDLE_TIMEOUT_MS = 240_000;
@@ -264,4 +264,38 @@ export async function createSolutionJob(values: typeof solutionJobs.$inferInsert
   const db = await getDb();
   if (!db) throw new Error("Database is not available");
   await db.insert(solutionJobs).values(values);
+}
+
+
+export async function createSolutionArtifact(values: typeof solutionArtifacts.$inferInsert) {
+  const db = await getDb();
+  if (!db) throw new Error("Database is not available");
+  await db.insert(solutionArtifacts).values(values);
+}
+
+export async function updateSolutionJobState(input: {
+  id: string; tenantId: string; problemId: string; state: string;
+}) {
+  const db = await getDb();
+  if (!db) throw new Error("Database is not available");
+  await db.update(solutionJobs).set({ state: input.state }).where(and(
+    eq(solutionJobs.id, input.id),
+    eq(solutionJobs.tenantId, input.tenantId),
+    eq(solutionJobs.problemId, input.problemId),
+  ));
+}
+
+export async function createProofTestRun(values: typeof proofTestRuns.$inferInsert) {
+  const db = await getDb();
+  if (!db) throw new Error("Database is not available");
+  await db.insert(proofTestRuns).values(values);
+}
+
+export async function listProofTestRuns(jobId: string, tenantId: string) {
+  const db = await getDb();
+  if (!db) throw new Error("Database is not available");
+  return db.select().from(proofTestRuns).where(and(
+    eq(proofTestRuns.jobId, jobId),
+    eq(proofTestRuns.tenantId, tenantId),
+  )).orderBy(desc(proofTestRuns.createdAt)).limit(100);
 }
