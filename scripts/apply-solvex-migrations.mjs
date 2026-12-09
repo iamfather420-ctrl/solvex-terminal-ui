@@ -43,15 +43,15 @@ async function columnExists(table, column) {
 
 function statementsFrom(sql) {
   return sql
-    .split(/-->\\s*statement-breakpoint\\s*/i)
+    .split(/-->\s*statement-breakpoint\s*/i)
     .map((statement) => statement.trim())
     .filter(Boolean);
 }
 
 function targetOf(statement) {
-  const create = statement.match(/^CREATE\\s+TABLE\\s+`?([a-zA-Z0-9_]+)`?/i);
+  const create = statement.match(/^CREATE\s+TABLE\s+`?([a-zA-Z0-9_]+)`?/i);
   if (create) return { kind: "table", table: create[1] };
-  const alter = statement.match(/^ALTER\\s+TABLE\\s+`?([a-zA-Z0-9_]+)`?\\s+ADD\\s+COLUMN\\s+`?([a-zA-Z0-9_]+)`?/i);
+  const alter = statement.match(/^ALTER\s+TABLE\s+`?([a-zA-Z0-9_]+)`?\s+ADD\s+COLUMN\s+`?([a-zA-Z0-9_]+)`?/i);
   if (alter) return { kind: "column", table: alter[1], column: alter[2] };
   throw new Error("Migration contains an unsupported SQL statement; refusing to execute it.");
 }
