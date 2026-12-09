@@ -3,6 +3,7 @@ import { int, mysqlEnum, mysqlTable, text, timestamp, varchar } from "drizzle-or
 export const users = mysqlTable("users", {
   id: int("id").autoincrement().primaryKey(),
   openId: varchar("openId", { length: 64 }).notNull().unique(),
+  tenantId: varchar("tenantId", { length: 128 }),
   name: text("name"),
   email: varchar("email", { length: 320 }),
   loginMethod: varchar("loginMethod", { length: 64 }),
@@ -94,3 +95,5 @@ export type TerminalCommand = typeof terminalCommands.$inferSelect;
 export type ApprovalRequest = typeof approvalRequests.$inferSelect;
 export type ActivityEvent = typeof activityEvents.$inferSelect;
 export type Evidence = typeof evidence.$inferSelect;
+
+export { customerProblems, acceptanceCriteria, solutionJobs, solutionArtifacts, proofTestRuns, verificationAssessments, proofPackages, deliveryDecisions, proofOperationApprovals, proofStageEvents } from "./proof-schema";
