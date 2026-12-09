@@ -1,7 +1,7 @@
 import { and, desc, eq, inArray } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/mysql2";
 import mysql from "mysql2/promise";
-import { InsertUser, User, activityEvents, approvalRequests, evidence, projects, terminalCommands, users, workspaceSessions, customerProblems, acceptanceCriteria, proofOperationApprovals, proofStageEvents } from "../drizzle/schema";
+import { InsertUser, User, activityEvents, approvalRequests, evidence, projects, terminalCommands, users, workspaceSessions, customerProblems, acceptanceCriteria, proofOperationApprovals, proofStageEvents, solutionJobs, solutionArtifacts } from "../drizzle/schema";
 import { ENV } from './_core/env';
 
 const IDLE_TIMEOUT_MS = 240_000;
@@ -236,4 +236,26 @@ export async function listProofStageEvents(problemId: string, tenantId: string) 
   const db = await getDb();
   if (!db) throw new Error("Database is not available");
   return db.select().from(proofStageEvents).where(and(eq(proofStageEvents.problemId, problemId), eq(proofStageEvents.tenantId, tenantId))).orderBy(desc(proofStageEvents.createdAt)).limit(100);
+}
+
+export async function getSolutionJob(id: string, tenantId: string, problemId: string) {
+  const db = await getDb();
+  if (!db) throw new Error("Database is not available");
+  const rows = await db.select().from(solutionJobs).where(and(
+    eq(solutionJobs.id, id), eq(solutionJobs.tenantId, tenantId), eq(solutionJobs.problemId, problemId),
+  )).limit(1);
+  return rows[0];
+}
+export async function getSolutionArtifact(jobId: string, tenantId: string, digest: string) {
+  const db = await getDb();
+  if (!db) throw new Error("Database is not available");
+  const rows = await db.select().from(solutionArtifacts).where(and(
+    eq(solutionArtifacts.jobId, jobId), eq(solutionArtifacts.tenantId, tenantId), eq(solutionArtifacts.sha256, digest),
+  )).limit(1);
+  return rows[0];
+}
+export async function insertProofStageEvent(values: typeof proofStageEvents.$inferInsert) {
+  const db = await getDb();
+  if (!db) throw new Error("Database is not available");
+  await db.insert(proofStageEvents).values(values);
 }
