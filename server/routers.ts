@@ -174,6 +174,9 @@ export const appRouter = router({
         const problem = await db.getCustomerProblem(input.problemId, tenantId);
         const job = await db.getSolutionJob(input.jobId, tenantId, input.problemId);
         if (!problem || !job) throw new TRPCError({ code: "NOT_FOUND", message: "Tenant-owned problem or solution job not found." });
+        if (job.state !== "ACCEPTANCE_CRITERIA_AGREED") {
+          throw new TRPCError({ code: "PRECONDITION_FAILED", message: "This job has already entered artifact generation; create a new job for a new artifact version." });
+        }
         const criteria = await db.listAcceptanceCriteria(input.problemId, tenantId);
         if (!criteria.length || criteria.some(item => item.status !== "AGREED" || !item.agreedByActorId)) {
           throw new TRPCError({ code: "PRECONDITION_FAILED", message: "All acceptance criteria must be customer-agreed before generation." });
@@ -185,6 +188,13 @@ export const appRouter = router({
         );
         if (!generationApproval) {
           throw new TRPCError({ code: "PRECONDITION_FAILED", message: "A tenant/problem/job-scoped ARTIFACT_GENERATION approval is required." });
+        }
+        const consumedGenerationApproval = await db.consumeProofOperationApproval({
+          id: generationApproval.id, tenantId, problemId: input.problemId, jobId: input.jobId,
+          artifactDigest: null, approvalType: "ARTIFACT_GENERATION",
+        });
+        if (!consumedGenerationApproval) {
+          throw new TRPCError({ code: "PRECONDITION_FAILED", message: "Generation approval was already consumed or is no longer active." });
         }
         const parseList = (value: string): string[] => {
           try {
@@ -276,6 +286,13 @@ export const appRouter = router({
         );
         if (!executionApproval) {
           throw new TRPCError({ code: "PRECONDITION_FAILED", message: "A tenant/problem/job/artifact-digest-scoped SANDBOX_EXECUTION approval is required." });
+        }
+        const consumedExecutionApproval = await db.consumeProofOperationApproval({
+          id: executionApproval.id, tenantId, problemId: input.problemId, jobId: input.jobId,
+          artifactDigest: digest, approvalType: "SANDBOX_EXECUTION",
+        });
+        if (!consumedExecutionApproval) {
+          throw new TRPCError({ code: "PRECONDITION_FAILED", message: "Execution approval was already consumed or is no longer active." });
         }
         const actualDigest = createHash("sha256").update(artifactRow.artifactSource, "utf8").digest("hex");
         if (actualDigest !== digest) throw new TRPCError({ code: "PRECONDITION_FAILED", message: "Persisted artifact content failed its SHA-256 integrity check; execution blocked." });
