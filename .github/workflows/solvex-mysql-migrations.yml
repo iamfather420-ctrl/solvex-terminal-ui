@@ -39,13 +39,15 @@ jobs:
         uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
         with:
           node-version: 22
-          cache: pnpm
 
       - name: Install locked dependencies
         run: |
           corepack enable
           corepack prepare pnpm@10.18.0 --activate
           pnpm install --frozen-lockfile
+
+      - name: Validate migration runner syntax
+        run: node --check scripts/apply-solvex-migrations.mjs
 
       - name: Inspect configured database (read only)
         if: inputs.mode == 'inspect'
