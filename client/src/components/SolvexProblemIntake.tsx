@@ -1,179 +1,107 @@
 import { useEffect, useState, type FormEvent } from "react";
 import { AlertTriangle, ArrowUpRight, LockKeyhole, RefreshCw, ShieldCheck } from "lucide-react";
+import { trpc } from "@/lib/trpc";
 
 type TenantSession = {
   user?: { email?: string };
   tenant?: { user_id?: string; tenant_id?: string; role?: string; email?: string };
 };
-type Problem = {
-  id: string;
-  title: string;
-  status: string;
-  created_at: string;
-  solution_job_id?: string | null;
-  solution_job_status?: string | null;
-};
-type JobView = {
-  state?: string;
-  worker_dispatch?: string;
-  publication_authorization?: string;
-  job?: { status?: string; source_sha256?: string | null };
-};
-type EvidenceView = { state?: string; required?: string[] };
-
-async function readJson<T>(response: Response): Promise<T> {
-  return response.json() as Promise<T>;
-}
 
 export function SolvexProblemIntake() {
   const [session, setSession] = useState<TenantSession | null>(null);
-  const [loading, setLoading] = useState(true);
-  const [ready, setReady] = useState(false);
-  const [readinessDetail, setReadinessDetail] = useState("Checking tenant persistence…");
-  const [problems, setProblems] = useState<Problem[]>([]);
-  const [jobs, setJobs] = useState<Record<string, JobView>>({});
-  const [evidence, setEvidence] = useState<Record<string, EvidenceView>>({});
-  const [engineBoundary, setEngineBoundary] = useState("Engine dispatch has not been read.");
+  const [sessionLoading, setSessionLoading] = useState(true);
+  const [sessionError, setSessionError] = useState("");
   const [title, setTitle] = useState("");
   const [industry, setIndustry] = useState("");
   const [description, setDescription] = useState("");
   const [constraints, setConstraints] = useState("");
+  const [desiredOutcomes, setDesiredOutcomes] = useState("");
   const [error, setError] = useState("");
   const [notice, setNotice] = useState("");
-  const [busy, setBusy] = useState(false);
 
-  async function load(silent = false) {
-    if (!silent) setLoading(true);
-    setError("");
-    try {
-      const response = await fetch("/api/auth/tenant-session", {
-        credentials: "include",
-        cache: "no-store",
-      });
-      if (response.status === 401 || response.status === 403) {
-        setSession(null);
-        setProblems([]);
-        setJobs({});
-        setEvidence({});
-        setReady(false);
-        setReadinessDetail("Sign in to verify tenant access.");
-        return;
-      }
-      if (!response.ok) throw new Error(`Tenant session check failed (HTTP ${response.status}).`);
-
-      const identity = await readJson<TenantSession>(response);
-      if (!identity.tenant?.tenant_id || !identity.tenant?.user_id) {
-        throw new Error("Verified tenant claims were not returned.");
-      }
-      setSession(identity);
-
-      const readyResponse = await fetch("/api/enterprise/readyz", {
-        credentials: "include",
-        cache: "no-store",
-      });
-      const readyBody = await readJson<{ status?: string; detail?: string; message?: string }>(readyResponse);
-      const isReady = readyResponse.ok && readyBody.status === "ready";
-      setReady(isReady);
-      setReadinessDetail(
-        isReady
-          ? "Tenant-scoped persistence is ready."
-          : readyBody.detail || readyBody.message || `Persistence readiness is blocked (HTTP ${readyResponse.status}).`,
-      );
-
-      const listResponse = await fetch("/api/enterprise/problems?limit=20", {
-        credentials: "include",
-        cache: "no-store",
-      });
-      if (!listResponse.ok) {
-        throw new Error(`Tenant problem history could not be read (HTTP ${listResponse.status}).`);
-      }
-      const listBody = await readJson<{ problems?: Problem[] }>(listResponse);
-      const nextProblems = Array.isArray(listBody.problems) ? listBody.problems : [];
-      setProblems(nextProblems);
-
-      const sessionBoundary = await fetch("/api/enterprise/session", { credentials: "include", cache: "no-store" });
-      if (sessionBoundary.ok) {
-        const boundary = await readJson<{ capabilities?: { worker_dispatch?: string; solution_generation?: string } }>(sessionBoundary);
-        const dispatch = boundary.capabilities?.worker_dispatch ?? "NOT_REPORTED";
-        setEngineBoundary(dispatch === "NOT_CONFIGURED" ? "BLOCKED: worker dispatch is not configured." : `Worker dispatch: ${dispatch}.`);
-      } else {
-        setEngineBoundary(`Engine session boundary was not confirmed (HTTP ${sessionBoundary.status}).`);
-      }
-
-      const nextJobs: Record<string, JobView> = {};
-      const nextEvidence: Record<string, EvidenceView> = {};
-      for (const problem of nextProblems) {
-        if (!problem.solution_job_id) continue;
-        const jobResponse = await fetch(`/api/enterprise/solution-jobs/${encodeURIComponent(problem.solution_job_id)}`, {
-          credentials: "include", cache: "no-store",
-        });
-        nextJobs[problem.id] = jobResponse.ok
-          ? await readJson<JobView>(jobResponse)
-          : { state: `JOB_READ_FAILED_HTTP_${jobResponse.status}` };
-        const evidenceResponse = await fetch(`/api/enterprise/solution-jobs/${encodeURIComponent(problem.solution_job_id)}/customer-evidence`, {
-          credentials: "include", cache: "no-store",
-        });
-        nextEvidence[problem.id] = await readJson<EvidenceView>(evidenceResponse).catch(() => ({ state: "EVIDENCE_NOT_CONFIRMED" }));
-      }
-      setJobs(nextJobs);
-      setEvidence(nextEvidence);
-    } catch (cause) {
-      setReady(false);
-      setReadinessDetail("Tenant or persistence verification could not be completed.");
-      setError(cause instanceof Error ? cause.message : "Enterprise session check failed.");
-    } finally {
-      setLoading(false);
-    }
-  }
-
-  useEffect(() => {
-    void load();
-    const timer = window.setInterval(() => { void load(true); }, 20_000);
-    return () => window.clearInterval(timer);
-  }, []);
-
-  const submit = async (event: FormEvent) => {
-    event.preventDefault();
-    if (!ready || !session) {
-      setError("Submission is blocked until tenant identity and persistence are verified.");
-      return;
-    }
-    setBusy(true);
-    setError("");
-    setNotice("");
-    try {
-      const response = await fetch("/api/enterprise/problems", {
-        method: "POST",
-        credentials: "include",
-        headers: { "content-type": "application/json" },
-        body: JSON.stringify({
-          title: title.trim(),
-          industry: industry.trim(),
-          description: description.trim(),
-          constraints: constraints.split("\n").map(value => value.trim()).filter(Boolean),
-        }),
-      });
-      const payload = await readJson<{ state?: string; problem?: Problem; message?: string }>(response);
-      if (!response.ok || payload.state !== "PERSISTED_PENDING_REVIEW") {
-        throw new Error(payload.message || payload.state || `Problem submission was not confirmed (HTTP ${response.status}).`);
-      }
-      setNotice(
-        `Persisted under the verified tenant. Problem ID: ${payload.problem?.id ?? "confirmed"}. Awaiting authorized human review; no solution job was started.`,
-      );
+  const problems = trpc.proof.problems.list.useQuery(undefined, {
+    enabled: Boolean(session?.tenant?.tenant_id),
+    retry: false,
+    refetchOnWindowFocus: false,
+  });
+  const utils = trpc.useUtils();
+  const createProblem = trpc.proof.problems.create.useMutation({
+    onSuccess: async (created) => {
+      await utils.proof.problems.list.invalidate();
+      setNotice(`Problem ${created.id} is persisted under the authenticated tenant. No solution job or execution has been started.`);
       setTitle("");
       setIndustry("");
       setDescription("");
       setConstraints("");
-      await load();
+      setDesiredOutcomes("");
+    },
+  });
+
+  useEffect(() => {
+    let active = true;
+    const loadSession = async () => {
+      setSessionLoading(true);
+      setSessionError("");
+      try {
+        const response = await fetch("/api/auth/tenant-session", {
+          credentials: "include",
+          cache: "no-store",
+        });
+        if (response.status === 401 || response.status === 403) {
+          if (active) setSession(null);
+          return;
+        }
+        if (!response.ok) throw new Error(`Tenant session check failed (HTTP ${response.status}).`);
+        const identity = await response.json() as TenantSession;
+        if (!identity.tenant?.tenant_id || !identity.tenant?.user_id) {
+          throw new Error("Verified tenant claims were not returned.");
+        }
+        if (active) setSession(identity);
+      } catch (cause) {
+        if (active) {
+          setSession(null);
+          setSessionError(cause instanceof Error ? cause.message : "Tenant session could not be checked.");
+        }
+      } finally {
+        if (active) setSessionLoading(false);
+      }
+    };
+    void loadSession();
+    return () => { active = false; };
+  }, []);
+
+  const role = session?.tenant?.role?.toUpperCase() ?? "";
+  const canSubmit = Boolean(session && ["OWNER", "ADMIN", "CUSTOMER", "VERIFIER"].includes(role));
+  const ready = Boolean(session && problems.isSuccess);
+  const busy = createProblem.isPending;
+
+  const submit = async (event: FormEvent) => {
+    event.preventDefault();
+    if (!ready || !session) {
+      setError("Submission is blocked until authenticated tenant identity and proof-domain persistence are confirmed.");
+      return;
+    }
+    setError("");
+    setNotice("");
+    const requirementText = [
+      `Problem: ${title.trim()}`,
+      `Industry: ${industry.trim()}`,
+      "",
+      description.trim(),
+    ].join("\n");
+    try {
+      await createProblem.mutateAsync({
+        requirements: requirementText,
+        constraints: constraints.split("\n").map(value => value.trim()).filter(Boolean).slice(0, 40),
+        desiredOutcomes: desiredOutcomes.split("\n").map(value => value.trim()).filter(Boolean).slice(0, 40),
+        confidentialityClassification: "CONFIDENTIAL",
+      });
     } catch (cause) {
-      setError(cause instanceof Error ? cause.message : "Submission failed.");
-    } finally {
-      setBusy(false);
+      setError(cause instanceof Error ? cause.message : "Problem persistence failed.");
     }
   };
 
-  const role = session?.tenant?.role?.toUpperCase() ?? "";
-  const canSubmit = Boolean(session && ready && ["OWNER", "ADMIN", "CUSTOMER", "VERIFIER"].includes(role));
+  const problemRows = problems.data ?? [];
 
   return (
     <section className="panel solvex-intake-panel" id="solvex-intake" style={{ marginBottom: 22 }}>
@@ -185,27 +113,27 @@ export function SolvexProblemIntake() {
         </div>
         <div style={{ display: "flex", alignItems: "center", gap: 10 }}>
           <span className={ready ? "status-text status-configured" : "status-text status-blocked"}>
-            {loading ? "CHECKING" : ready ? "PERSISTENCE READY" : "READINESS BLOCKED"}
+            {sessionLoading || problems.isLoading ? "CHECKING" : ready ? "TENANT PERSISTENCE READY" : "READINESS BLOCKED"}
           </span>
-          <button className="button button-small" type="button" onClick={() => void load()} disabled={loading || busy} aria-label="Refresh tenant and persistence status">
+          <button className="button button-small" type="button" onClick={() => void problems.refetch()} disabled={problems.isFetching || busy} aria-label="Refresh tenant proof records">
             <RefreshCw size={13} /> Refresh
           </button>
         </div>
       </div>
       <div style={{ padding: "18px 20px 20px" }}>
-        <div className="eyebrow">INFINITE SPACE SOLUTION ENGINE · TENANT-ISOLATED INTAKE</div>
+        <div className="eyebrow">INFINITE SPACE SOLUTION ENGINE · TENANT-ISOLATED PROOF DOMAIN</div>
         <h2 style={{ margin: "8px 0", fontSize: 22 }}>Submit a real business problem</h2>
         <p className="lede" style={{ marginBottom: 14 }}>
-          Describe the business problem and its constraints. Identity and tenant membership are checked before access;
-          the record is persisted before review. Submission does not authorize solution generation, execution, or release.
+          The problem is written to the terminal's tenant-scoped proof records. Requirements, acceptance, generation,
+          execution, verification, and delivery remain separate stages.
         </p>
 
-        {!session && !loading && (
+        {!session && !sessionLoading && (
           <a className="button button-primary" href="/api/login?returnTo=%2F">
             <LockKeyhole size={14} /> Continue with SOLVEX enterprise sign-in
           </a>
         )}
-        {loading && <p className="status-text">Checking enterprise identity and tenant access…</p>}
+        {(sessionLoading || problems.isLoading) && <p className="status-text">Checking enterprise identity and proof-domain persistence…</p>}
 
         {session && (
           <div className="terminal-tenant-card">
@@ -218,14 +146,14 @@ export function SolvexProblemIntake() {
 
         <div className="terminal-readiness-note" role="status">
           <span className={ready ? "terminal-readiness-indicator is-ready" : "terminal-readiness-indicator"} />
-          <p>{readinessDetail}</p>
+          <p>{ready ? "Authenticated tenant-scoped proof records are readable." : problems.error?.message || sessionError || "Tenant identity and database access must be verified before intake."}</p>
         </div>
 
         <div className="terminal-boundary-note" style={{ margin: "14px 0 16px" }}>
           <AlertTriangle size={16} style={{ flexShrink: 0, marginTop: 1 }} />
           <p>
-            A problem record is not a solution. Human authorization, solution generation, independent verification,
-            factual evidence, and release remain separate controls.
+            A problem record is not a solution. Customer-agreed acceptance criteria and scoped human approvals are
+            required before generation. A generated artifact is not proof of correct operation.
           </p>
         </div>
 
@@ -234,61 +162,46 @@ export function SolvexProblemIntake() {
             <label>Problem title
               <input required maxLength={160} value={title} onChange={event => setTitle(event.target.value)} placeholder="What business problem needs solving?" />
             </label>
-            <label>Industry
+            <label>Industry or operating context
               <input required maxLength={120} value={industry} onChange={event => setIndustry(event.target.value)} placeholder="Manufacturing, logistics, financial services…" />
             </label>
             <label>Problem description
-              <textarea required minLength={20} maxLength={20000} rows={5} value={description} onChange={event => setDescription(event.target.value)} placeholder="Describe the situation, affected systems, constraints, and desired outcome…" />
+              <textarea required minLength={20} maxLength={9000} rows={5} value={description} onChange={event => setDescription(event.target.value)} placeholder="Describe the situation, affected systems, constraints, and desired outcome…" />
             </label>
             <label>Constraints <span>(one per line)</span>
               <textarea maxLength={12000} rows={3} value={constraints} onChange={event => setConstraints(event.target.value)} placeholder="Budget, compliance, timing, integrations…" />
             </label>
-            <button className="button button-primary" type="submit" disabled={busy || loading || !ready || !title.trim() || !industry.trim() || description.trim().length < 20}>
-              {busy ? "Persisting securely…" : "Submit problem for human review"} <ArrowUpRight size={14} />
+            <label>Desired outcomes <span>(one per line)</span>
+              <textarea maxLength={12000} rows={3} value={desiredOutcomes} onChange={event => setDesiredOutcomes(event.target.value)} placeholder="Measurable business outcomes, service levels, target reductions…" />
+            </label>
+            <button className="button button-primary" type="submit" disabled={busy || sessionLoading || !ready || !title.trim() || !industry.trim() || description.trim().length < 20}>
+              {busy ? "Persisting securely…" : "Capture problem in proof lifecycle"} <ArrowUpRight size={14} />
             </button>
           </form>
         )}
 
-        {session && !canSubmit && !loading && (
-          <p className="status-text status-blocked" role="alert">
-            {ready ? "This tenant role is not authorized to submit problem records." : "Submission is disabled until enterprise persistence readiness is confirmed."}
-          </p>
+        {session && !canSubmit && !sessionLoading && (
+          <p className="status-text status-blocked" role="alert">This tenant role is not authorized to submit problem records.</p>
         )}
 
-        {problems.length > 0 && (
+        {problemRows.length > 0 && (
           <div className="terminal-problem-history">
-            <div className="panel-title">TENANT-SCOPED PROBLEM RECORDS <span>{problems.length} SHOWN</span></div>
-            <p className="status-text">{engineBoundary} Submission does not start a solution job.</p>
-            {problems.map(problem => {
-              const label = problem.status === "RECEIVED" || problem.status === "IN_REVIEW"
-                ? "PENDING_REVIEW"
-                : problem.status || "UNKNOWN";
-              const job = jobs[problem.id];
-              const proof = evidence[problem.id];
-              return (
-                <div className="terminal-problem-row" key={problem.id}>
-                  <div>
-                    <strong>{problem.title}</strong>
-                    <small>{problem.id}</small>
-                    <small>
-                      Intake {label}
-                      {problem.solution_job_id
-                        ? ` · job ${job?.job?.status ?? problem.solution_job_status ?? job?.state ?? "UNVERIFIED"}`
-                        : " · solution NOT_STARTED"}
-                      {problem.solution_job_id
-                        ? ` · evidence ${proof?.state ?? "UNVERIFIED"} · release ${job?.publication_authorization ?? "NOT_GRANTED"}`
-                        : ""}
-                    </small>
-                  </div>
-                  <span>{label}</span>
+            <div className="panel-title">TENANT-SCOPED PROOF PROBLEMS <span>{problemRows.length} SHOWN</span></div>
+            {problemRows.map(problem => (
+              <div className="terminal-problem-row" key={problem.id}>
+                <div>
+                  <strong>{problem.requirements.split("\n").find(line => line.startsWith("Problem: "))?.slice(9) || "Customer problem"}</strong>
+                  <small>{problem.id}</small>
+                  <small>{problem.status} · {new Date(problem.createdAt).toLocaleString()} · acceptance criteria and solution job not implied</small>
                 </div>
-              );
-            })}
+                <span>{problem.confidentialityClassification}</span>
+              </div>
+            ))}
           </div>
         )}
 
         {session && <a className="terminal-signout-link" href="/api/logout">End enterprise session</a>}
-        {error && <p className="status-text status-blocked" role="alert" style={{ marginTop: 12 }}>{error}</p>}
+        {(error || createProblem.error) && <p className="status-text status-blocked" role="alert" style={{ marginTop: 12 }}>{error || createProblem.error?.message}</p>}
         {notice && <p className="status-text status-configured" role="status" style={{ marginTop: 12 }}>{notice}</p>}
       </div>
     </section>
