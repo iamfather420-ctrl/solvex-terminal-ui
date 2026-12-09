@@ -84,6 +84,143 @@ export const appRouter = router({
       return { success: true } as const;
     }),
   }),
+
+  proof: router({
+    problems: router({
+      list: protectedProcedure.query(async ({ ctx }) => {
+        if (!ctx.user.tenantId) throw new TRPCError({ code: "FORBIDDEN", message: "A verified tenant membership is required." });
+        return db.listCustomerProblems(ctx.user.tenantId);
+      }),
+      create: protectedProcedure.input(z.object({
+        requirements: z.string().min(20).max(12000),
+        constraints: z.array(z.string().max(500)).max(40).default([]),
+        desiredOutcomes: z.array(z.string().max(500)).max(40).default([]),
+        confidentialityClassification: z.enum(["PUBLIC", "INTERNAL", "CONFIDENTIAL", "RESTRICTED"]).default("CONFIDENTIAL"),
+      })).mutation(async ({ ctx, input }) => {
+        const tenantId = ctx.user.tenantId;
+        if (!tenantId) throw new TRPCError({ code: "FORBIDDEN", message: "A verified tenant membership is required." });
+        const id = nanoid(12);
+        await db.createCustomerProblem({
+          id, tenantId, ownerId: ctx.user.id, requirements: input.requirements,
+          constraints: JSON.stringify(input.constraints), desiredOutcomes: JSON.stringify(input.desiredOutcomes),
+          confidentialityClassification: input.confidentialityClassification, status: "REQUIREMENTS_CAPTURED",
+        });
+        await db.insertProofStageEvent({ id: nanoid(12), tenantId, problemId: id, stage: "REQUIREMENTS_CAPTURED", state: "PASS", actorId: ctx.user.id, source: "AUTHENTICATED_INTAKE", linkedRecordId: id, evidenceAvailable: 1, limitation: "Problem intake only; no solution has been generated or verified." });
+        await db.insertActivity({ id: nanoid(12), kind: "proof", title: "Customer problem captured", detail: `Problem ${id} captured under authenticated tenant ownership.`, actorId: ctx.user.id });
+        return { id, status: "REQUIREMENTS_CAPTURED" as const };
+      }),
+    }),
+    criteria: router({
+      list: protectedProcedure.input(z.object({ problemId: z.string().min(1) })).query(async ({ ctx, input }) => {
+        const tenantId = ctx.user.tenantId;
+        if (!tenantId || !(await db.getCustomerProblem(input.problemId, tenantId))) throw new TRPCError({ code: "NOT_FOUND", message: "Problem not found." });
+        return db.listAcceptanceCriteria(input.problemId, tenantId);
+      }),
+      add: protectedProcedure.input(z.object({
+        problemId: z.string().min(1), criterionText: z.string().min(5).max(2000),
+        measurableTestMethod: z.string().min(5).max(2000), agreed: z.boolean().default(false),
+      })).mutation(async ({ ctx, input }) => {
+        const tenantId = ctx.user.tenantId;
+        if (!tenantId || !(await db.getCustomerProblem(input.problemId, tenantId))) throw new TRPCError({ code: "NOT_FOUND", message: "Problem not found." });
+        const prior = await db.listAcceptanceCriteria(input.problemId, tenantId);
+        const version = prior.length ? Math.max(...prior.map(item => item.version)) + 1 : 1;
+        const id = nanoid(12);
+        await db.createAcceptanceCriterion({
+          id, problemId: input.problemId, tenantId, criterionText: input.criterionText,
+          measurableTestMethod: input.measurableTestMethod, version,
+          agreedByActorId: input.agreed ? ctx.user.id : null, status: input.agreed ? "AGREED" : "PROPOSED",
+        });
+        return { id, version, status: input.agreed ? "AGREED" as const : "PROPOSED" as const };
+      }),
+    }),
+    jobs: router({
+      create: protectedProcedure.input(z.object({ problemId: z.string().min(1) })).mutation(async ({ ctx, input }) => {
+        const tenantId = ctx.user.tenantId;
+        if (!tenantId || !(await db.getCustomerProblem(input.problemId, tenantId))) {
+          throw new TRPCError({ code: "NOT_FOUND", message: "Problem not found." });
+        }
+        const criteria = await db.listAcceptanceCriteria(input.problemId, tenantId);
+        if (criteria.length === 0 || criteria.some(item => item.status !== "AGREED" || !item.agreedByActorId)) {
+          throw new TRPCError({ code: "PRECONDITION_FAILED", message: "A solution job requires customer-agreed, measurable acceptance criteria." });
+        }
+        const approvals = await db.listProofOperationApprovals(tenantId, input.problemId);
+        const requirementsApproval = approvals.find(item =>
+          item.approvalType === "REQUIREMENTS_SUBMISSION" && item.status === "APPROVED"
+          && item.jobId === null && item.artifactDigest === null,
+        );
+        if (!requirementsApproval) {
+          throw new TRPCError({ code: "PRECONDITION_FAILED", message: "A tenant-scoped requirements-submission approval is required before creating a solution job." });
+        }
+        const id = nanoid(12);
+        await db.createSolutionJob({
+          id, tenantId, problemId: input.problemId, state: "ACCEPTANCE_CRITERIA_AGREED",
+          approvalReferences: JSON.stringify([requirementsApproval.id]),
+        });
+        await db.insertProofStageEvent({
+          id: nanoid(12), tenantId, problemId: input.problemId, jobId: id,
+          stage: "ACCEPTANCE_CRITERIA_AGREED", state: "PASS", actorId: ctx.user.id,
+          source: "CUSTOMER_AGREEMENT_AND_SCOPED_APPROVAL", linkedRecordId: requirementsApproval.id,
+          evidenceAvailable: 1, limitation: "Job created; artifact generation remains separately approval-gated.",
+        });
+        return { jobId: id, state: "ACCEPTANCE_CRITERIA_AGREED" as const };
+      }),
+    }),
+    approvals: router({
+      list: protectedProcedure.input(z.object({ problemId: z.string().min(1).optional() }).optional()).query(async ({ ctx, input }) => {
+        if (!ctx.user.tenantId) throw new TRPCError({ code: "FORBIDDEN", message: "A verified tenant membership is required." });
+        return db.listProofOperationApprovals(ctx.user.tenantId, input?.problemId);
+      }),
+      request: protectedProcedure.input(z.object({
+        problemId: z.string().min(1), jobId: z.string().min(1).nullable().default(null),
+        artifactDigest: z.string().regex(/^[a-f0-9]{64}$/i).nullable().default(null),
+        approvalType: z.enum(["REQUIREMENTS_SUBMISSION", "ARTIFACT_GENERATION", "SANDBOX_EXECUTION", "EXTERNAL_INTEGRATION_TESTS", "CUSTOMER_DEMONSTRATION", "DELIVERY_APPROVAL"]),
+      })).mutation(async ({ ctx, input }) => {
+        const tenantId = ctx.user.tenantId;
+        if (!tenantId || !(await db.getCustomerProblem(input.problemId, tenantId))) throw new TRPCError({ code: "NOT_FOUND", message: "Problem not found." });
+        const needsJob = input.approvalType !== "REQUIREMENTS_SUBMISSION";
+        const needsArtifact = ["SANDBOX_EXECUTION", "EXTERNAL_INTEGRATION_TESTS", "CUSTOMER_DEMONSTRATION", "DELIVERY_APPROVAL"].includes(input.approvalType);
+        if ((needsJob && !input.jobId) || (needsArtifact && !input.artifactDigest)
+          || (input.approvalType === "REQUIREMENTS_SUBMISSION" && (input.jobId || input.artifactDigest))) {
+          throw new TRPCError({ code: "BAD_REQUEST", message: "Approval requires the exact operation scope; broad session approvals are not accepted." });
+        }
+        if (input.jobId && !(await db.getSolutionJob(input.jobId, tenantId, input.problemId))) throw new TRPCError({ code: "NOT_FOUND", message: "Solution job not found." });
+        if (input.artifactDigest && (!input.jobId || !(await db.getSolutionArtifact(input.jobId, tenantId, input.artifactDigest)))) {
+          throw new TRPCError({ code: "NOT_FOUND", message: "Artifact digest is not registered to this tenant job." });
+        }
+        const id = nanoid(12);
+        await db.createProofOperationApproval({
+          id, tenantId, problemId: input.problemId, jobId: input.jobId,
+          artifactDigest: input.artifactDigest, approvalType: input.approvalType,
+          requestedBy: ctx.user.id, status: "PENDING",
+        });
+        return { id, status: "PENDING" as const };
+      }),
+      decide: protectedProcedure.input(z.object({
+        id: z.string().min(1), decision: z.enum(["APPROVED", "REJECTED"]), reason: z.string().min(3).max(1000),
+      })).mutation(async ({ ctx, input }) => {
+        const tenantId = ctx.user.tenantId;
+        if (!tenantId || !["OWNER", "ADMIN"].includes(ctx.tenantRole ?? "")) {
+          throw new TRPCError({ code: "FORBIDDEN", message: "An active tenant OWNER or ADMIN membership is required to decide protected approvals." });
+        }
+        const rows = await db.listProofOperationApprovals(tenantId);
+        const approval = rows.find(item => item.id === input.id);
+        if (!approval) throw new TRPCError({ code: "NOT_FOUND", message: "Approval not found." });
+        if (approval.requestedBy === ctx.user.id) {
+          throw new TRPCError({ code: "FORBIDDEN", message: "The requester cannot approve their own protected operation." });
+        }
+        if (approval.approvalType === "DELIVERY_APPROVAL" && !["OWNER", "ADMIN"].includes(ctx.user.tenantRole ?? "")) {
+          throw new TRPCError({ code: "FORBIDDEN", message: "Delivery approval requires an OWNER or ADMIN tenant membership." });
+        }
+        await db.decideProofOperationApproval({ id: input.id, tenantId, decidedBy: ctx.user.id, status: input.decision, reason: input.reason });
+        return { id: input.id, status: input.decision };
+      }),
+    }),
+    status: protectedProcedure.input(z.object({ problemId: z.string().min(1) })).query(async ({ ctx, input }) => {
+      const tenantId = ctx.user.tenantId;
+      if (!tenantId || !(await db.getCustomerProblem(input.problemId, tenantId))) throw new TRPCError({ code: "NOT_FOUND", message: "Problem not found." });
+      return db.listProofStageEvents(input.problemId, tenantId);
+    }),
+  }),
   activity: router({ list: protectedProcedure.query(({ ctx }) => db.listActivity(ctx.user.id)) }),
   capabilities: router({ requiresApproval: publicProcedure.input(z.object({ command: z.string() })).query(({ input }) => ({ requiresApproval: requiresApproval(input.command) })) }),
 });

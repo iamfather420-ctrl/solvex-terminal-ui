@@ -27,6 +27,7 @@ export async function authenticateSolvexRequest(req: Request): Promise<User | nu
     signed_token?: string;
   };
   const tenantId = payload.tenant?.tenant_id;
+  (req as Request & { tenantRole?: string | null }).tenantRole = payload.tenant?.role ?? null;
   const userId = payload.tenant?.user_id ?? payload.user?.id;
   const email = payload.tenant?.email ?? payload.user?.email;
   if (!tenantId || userId === undefined || !email || !payload.signed_token) return null;
@@ -36,6 +37,8 @@ export async function authenticateSolvexRequest(req: Request): Promise<User | nu
   const openId = createHash("sha256").update(`solvex-tenant:${tenantId}:user:${userId}`).digest("hex");
   await db.upsertUser({
     openId,
+    tenantId,
+    tenantRole: payload.tenant?.role ?? undefined,
     email,
     name: [payload.user?.firstName, payload.user?.lastName].filter(Boolean).join(" ") || email,
     loginMethod: "solvex_oidc",
@@ -48,11 +51,14 @@ export type TrpcContext = {
   req: CreateExpressContextOptions["req"];
   res: CreateExpressContextOptions["res"];
   user: User | null;
+  tenantId: string | null;
+  tenantRole: string | null;
 };
 
 export async function createContext(opts: CreateExpressContextOptions): Promise<TrpcContext> {
   let user: User | null = null;
   try { user = await authenticateSolvexRequest(opts.req); }
   catch (error) { console.warn("[SOLVEX auth] Session validation unavailable:", error instanceof Error ? error.message : "unknown error"); }
-  return { req: opts.req, res: opts.res, user };
+  const tenantRole = (opts.req as Request & { tenantRole?: string }).tenantRole ?? null;
+  return { req: opts.req, res: opts.res, user, tenantId: user?.tenantId ?? null, tenantRole };
 }
