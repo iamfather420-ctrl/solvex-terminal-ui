@@ -1,9 +1,12 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { ArrowUpRight, CheckCircle2, CircleDot, FileCheck2, LockKeyhole, LogOut, ShieldCheck, Workflow } from "lucide-react";
-import { toast } from "sonner";
-import { useAuth } from "@/_core/hooks/useAuth";
 import { startLogin } from "@/const";
 import { SolvexProblemIntake } from "@/components/SolvexProblemIntake";
+
+type TenantSession = {
+  user?: { email?: string };
+  tenant?: { tenant_id?: string; user_id?: string; role?: string; email?: string };
+};
 
 function StatusTile({ label, value, detail, tone = "neutral" }: {
   label: string;
@@ -29,21 +32,45 @@ const stages = [
 ] as const;
 
 export default function Home() {
-  const auth = useAuth();
-  const [loggingOut, setLoggingOut] = useState(false);
-  const identity = auth.user?.name || auth.user?.email || "Authenticated user";
+  const [session, setSession] = useState<TenantSession | null>(null);
+  const [sessionLoading, setSessionLoading] = useState(true);
+  const [sessionError, setSessionError] = useState("");
 
-  const logout = async () => {
-    setLoggingOut(true);
-    try {
-      await auth.logout();
-      toast.success("Signed out");
-    } catch (error) {
-      toast.error(error instanceof Error ? error.message : "Sign-out failed");
-    } finally {
-      setLoggingOut(false);
-    }
-  };
+  useEffect(() => {
+    let active = true;
+    const loadSession = async () => {
+      setSessionLoading(true);
+      setSessionError("");
+      try {
+        const response = await fetch("/api/auth/tenant-session", {
+          credentials: "include",
+          cache: "no-store",
+        });
+        if (response.status === 401 || response.status === 403) {
+          if (active) setSession(null);
+          return;
+        }
+        if (!response.ok) throw new Error(`Tenant session check failed (HTTP ${response.status}).`);
+        const identity = await response.json() as TenantSession;
+        if (!identity.tenant?.tenant_id || !identity.tenant?.user_id) {
+          throw new Error("Verified tenant claims were not returned.");
+        }
+        if (active) setSession(identity);
+      } catch (error) {
+        if (active) {
+          setSession(null);
+          setSessionError(error instanceof Error ? error.message : "Tenant session could not be checked.");
+        }
+      } finally {
+        if (active) setSessionLoading(false);
+      }
+    };
+    void loadSession();
+    return () => { active = false; };
+  }, []);
+
+  const authenticated = Boolean(session?.tenant?.tenant_id && session?.tenant?.user_id);
+  const identity = session?.tenant?.email || session?.user?.email || "Verified tenant user";
 
   return (
     <div className="uarefake-shell">
@@ -56,16 +83,14 @@ export default function Home() {
           </span>
         </a>
         <div className="uarefake-header-right">
-          <span className={`uarefake-session ${auth.isAuthenticated ? "is-verified" : "is-observer"}`}>
+          <span className={`uarefake-session ${authenticated ? "is-verified" : "is-observer"}`}>
             <span className="uarefake-session-dot" />
-            {auth.isAuthenticated ? "SESSION VERIFIED" : "OBSERVER"}
+            {sessionLoading ? "CHECKING SESSION" : authenticated ? "TENANT VERIFIED" : "OBSERVER"}
           </span>
-          {auth.isAuthenticated ? (
+          {authenticated ? (
             <>
               <span className="uarefake-user" title={identity}>{identity}</span>
-              <button className="uarefake-header-button" onClick={logout} disabled={loggingOut}>
-                <LogOut size={14} /> {loggingOut ? "Signing out…" : "Sign out"}
-              </button>
+              <a className="uarefake-header-button" href="/api/logout"><LogOut size={14} /> Sign out</a>
             </>
           ) : (
             <button className="uarefake-header-button uarefake-header-primary" onClick={() => startLogin()}>
@@ -93,9 +118,9 @@ export default function Home() {
         <section className="terminal-status-grid" aria-label="Terminal operating boundaries">
           <StatusTile
             label="IDENTITY"
-            value={auth.isAuthenticated ? "AUTHENTICATED" : "SIGN-IN REQUIRED"}
-            detail={auth.isAuthenticated ? "Session is available to the terminal." : "Sign in to access tenant-scoped intake."}
-            tone={auth.isAuthenticated ? "ready" : "neutral"}
+            value={sessionLoading ? "CHECKING" : authenticated ? "TENANT VERIFIED" : "SIGN-IN REQUIRED"}
+            detail={authenticated ? "Tenant identity and membership claims were returned by the enterprise service." : "Sign in to access tenant-scoped intake."}
+            tone={authenticated ? "ready" : "neutral"}
           />
           <StatusTile
             label="INTAKE"
@@ -117,6 +142,7 @@ export default function Home() {
           />
         </section>
 
+        {sessionError && <p className="status-text status-blocked" role="alert">{sessionError}</p>}
         <SolvexProblemIntake />
 
         <section className="terminal-lifecycle panel">
