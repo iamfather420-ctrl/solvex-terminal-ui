@@ -1,4 +1,4 @@
-import { and, desc, eq, inArray } from "drizzle-orm";
+import { and, desc, eq, inArray, isNull } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/mysql2";
 import mysql from "mysql2/promise";
 import { InsertUser, User, activityEvents, approvalRequests, evidence, projects, terminalCommands, users, workspaceSessions, customerProblems, acceptanceCriteria, proofOperationApprovals, proofStageEvents, solutionJobs, solutionArtifacts, proofTestRuns } from "../drizzle/schema";
@@ -246,7 +246,7 @@ export async function consumeProofOperationApproval(input: {
     eq(proofOperationApprovals.problemId, input.problemId),
     eq(proofOperationApprovals.jobId, input.jobId),
     input.artifactDigest === null
-      ? eq(proofOperationApprovals.artifactDigest, null)
+      ? isNull(proofOperationApprovals.artifactDigest)
       : eq(proofOperationApprovals.artifactDigest, input.artifactDigest),
     eq(proofOperationApprovals.approvalType, input.approvalType),
     eq(proofOperationApprovals.status, "APPROVED"),
