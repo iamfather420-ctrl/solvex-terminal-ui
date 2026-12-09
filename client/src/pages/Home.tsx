@@ -2,6 +2,7 @@ import { useEffect, useState } from "react";
 import { CheckCircle2, CircleDot, FileCheck2, LockKeyhole, LogOut, ShieldCheck, Workflow } from "lucide-react";
 import { startLogin } from "@/const";
 import { SolvexProblemIntake } from "@/components/SolvexProblemIntake";
+import { ProofStatusPanel } from "@/components/ProofStatusPanel";
 
 type TenantSession = {
   user?: { email?: string };
@@ -148,6 +149,7 @@ export default function Home() {
 
         {sessionError && <p className="status-text status-blocked" role="alert">{sessionError}</p>}
         <SolvexProblemIntake />
+        <ProofStatusPanel />
 
         <section className="terminal-lifecycle panel">
           <div className="panel-topline">
