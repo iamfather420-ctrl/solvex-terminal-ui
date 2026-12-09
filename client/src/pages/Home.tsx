@@ -50,7 +50,11 @@ export default function Home() {
           if (active) setSession(null);
           return;
         }
-        if (!response.ok) throw new Error(`Tenant session check failed (HTTP ${response.status}).`);
+        if (!response.ok) {
+          throw new Error(response.status === 404
+            ? "The tenant session route is not reachable from this host."
+            : `Tenant session check failed (HTTP ${response.status}).`);
+        }
         const identity = await response.json() as TenantSession;
         if (!identity.tenant?.tenant_id || !identity.tenant?.user_id) {
           throw new Error("Verified tenant claims were not returned.");

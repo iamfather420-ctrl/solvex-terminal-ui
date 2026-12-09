@@ -5,7 +5,21 @@ type TenantSession = {
   user?: { email?: string };
   tenant?: { user_id?: string; tenant_id?: string; role?: string; email?: string };
 };
-type Problem = { id: string; title: string; status: string; created_at: string };
+type Problem = {
+  id: string;
+  title: string;
+  status: string;
+  created_at: string;
+  solution_job_id?: string | null;
+  solution_job_status?: string | null;
+};
+type JobView = {
+  state?: string;
+  worker_dispatch?: string;
+  publication_authorization?: string;
+  job?: { status?: string; source_sha256?: string | null };
+};
+type EvidenceView = { state?: string; required?: string[] };
 
 async function readJson<T>(response: Response): Promise<T> {
   return response.json() as Promise<T>;
@@ -17,6 +31,9 @@ export function SolvexProblemIntake() {
   const [ready, setReady] = useState(false);
   const [readinessDetail, setReadinessDetail] = useState("Checking tenant persistence…");
   const [problems, setProblems] = useState<Problem[]>([]);
+  const [jobs, setJobs] = useState<Record<string, JobView>>({});
+  const [evidence, setEvidence] = useState<Record<string, EvidenceView>>({});
+  const [engineBoundary, setEngineBoundary] = useState("Engine dispatch has not been read.");
   const [title, setTitle] = useState("");
   const [industry, setIndustry] = useState("");
   const [description, setDescription] = useState("");
@@ -25,8 +42,8 @@ export function SolvexProblemIntake() {
   const [notice, setNotice] = useState("");
   const [busy, setBusy] = useState(false);
 
-  async function load() {
-    setLoading(true);
+  async function load(silent = false) {
+    if (!silent) setLoading(true);
     setError("");
     try {
       const response = await fetch("/api/auth/tenant-session", {
@@ -36,6 +53,8 @@ export function SolvexProblemIntake() {
       if (response.status === 401 || response.status === 403) {
         setSession(null);
         setProblems([]);
+        setJobs({});
+        setEvidence({});
         setReady(false);
         setReadinessDetail("Sign in to verify tenant access.");
         return;
@@ -69,7 +88,35 @@ export function SolvexProblemIntake() {
         throw new Error(`Tenant problem history could not be read (HTTP ${listResponse.status}).`);
       }
       const listBody = await readJson<{ problems?: Problem[] }>(listResponse);
-      setProblems(Array.isArray(listBody.problems) ? listBody.problems : []);
+      const nextProblems = Array.isArray(listBody.problems) ? listBody.problems : [];
+      setProblems(nextProblems);
+
+      const sessionBoundary = await fetch("/api/enterprise/session", { credentials: "include", cache: "no-store" });
+      if (sessionBoundary.ok) {
+        const boundary = await readJson<{ capabilities?: { worker_dispatch?: string; solution_generation?: string } }>(sessionBoundary);
+        const dispatch = boundary.capabilities?.worker_dispatch ?? "NOT_REPORTED";
+        setEngineBoundary(dispatch === "NOT_CONFIGURED" ? "BLOCKED: worker dispatch is not configured." : `Worker dispatch: ${dispatch}.`);
+      } else {
+        setEngineBoundary(`Engine session boundary was not confirmed (HTTP ${sessionBoundary.status}).`);
+      }
+
+      const nextJobs: Record<string, JobView> = {};
+      const nextEvidence: Record<string, EvidenceView> = {};
+      for (const problem of nextProblems) {
+        if (!problem.solution_job_id) continue;
+        const jobResponse = await fetch(`/api/enterprise/solution-jobs/${encodeURIComponent(problem.solution_job_id)}`, {
+          credentials: "include", cache: "no-store",
+        });
+        nextJobs[problem.id] = jobResponse.ok
+          ? await readJson<JobView>(jobResponse)
+          : { state: `JOB_READ_FAILED_HTTP_${jobResponse.status}` };
+        const evidenceResponse = await fetch(`/api/enterprise/solution-jobs/${encodeURIComponent(problem.solution_job_id)}/customer-evidence`, {
+          credentials: "include", cache: "no-store",
+        });
+        nextEvidence[problem.id] = await readJson<EvidenceView>(evidenceResponse).catch(() => ({ state: "EVIDENCE_NOT_CONFIRMED" }));
+      }
+      setJobs(nextJobs);
+      setEvidence(nextEvidence);
     } catch (cause) {
       setReady(false);
       setReadinessDetail("Tenant or persistence verification could not be completed.");
@@ -81,6 +128,8 @@ export function SolvexProblemIntake() {
 
   useEffect(() => {
     void load();
+    const timer = window.setInterval(() => { void load(true); }, 20_000);
+    return () => window.clearInterval(timer);
   }, []);
 
   const submit = async (event: FormEvent) => {
@@ -209,12 +258,32 @@ export function SolvexProblemIntake() {
         {problems.length > 0 && (
           <div className="terminal-problem-history">
             <div className="panel-title">TENANT-SCOPED PROBLEM RECORDS <span>{problems.length} SHOWN</span></div>
-            {problems.map(problem => (
-              <div className="terminal-problem-row" key={problem.id}>
-                <div><strong>{problem.title}</strong><small>{problem.id}</small></div>
-                <span>{problem.status}</span>
-              </div>
-            ))}
+            <p className="status-text">{engineBoundary} Submission does not start a solution job.</p>
+            {problems.map(problem => {
+              const label = problem.status === "RECEIVED" || problem.status === "IN_REVIEW"
+                ? "PENDING_REVIEW"
+                : problem.status || "UNKNOWN";
+              const job = jobs[problem.id];
+              const proof = evidence[problem.id];
+              return (
+                <div className="terminal-problem-row" key={problem.id}>
+                  <div>
+                    <strong>{problem.title}</strong>
+                    <small>{problem.id}</small>
+                    <small>
+                      Intake {label}
+                      {problem.solution_job_id
+                        ? ` · job ${job?.job?.status ?? problem.solution_job_status ?? job?.state ?? "UNVERIFIED"}`
+                        : " · solution NOT_STARTED"}
+                      {problem.solution_job_id
+                        ? ` · evidence ${proof?.state ?? "UNVERIFIED"} · release ${job?.publication_authorization ?? "NOT_GRANTED"}`
+                        : ""}
+                    </small>
+                  </div>
+                  <span>{label}</span>
+                </div>
+              );
+            })}
           </div>
         )}
 
