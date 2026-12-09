@@ -19,10 +19,7 @@ if (MODE === "--apply" && process.env.SOLVEX_MIGRATION_CONFIRMATION !== CONFIRMA
   throw new Error("Apply mode requires the explicit workflow confirmation input.");
 }
 
-const connection = await mysql.createConnection(process.env.DATABASE_URL, {
-  connectTimeout: 10000,
-  multipleStatements: false,
-});
+const connection = await mysql.createConnection(process.env.DATABASE_URL);
 let lockHeld = false;
 
 async function tableExists(table) {
