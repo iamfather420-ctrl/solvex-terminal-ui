@@ -1,5 +1,5 @@
 import type { IncomingMessage, ServerResponse } from "node:http";
-import { isLocalApiPath, isUpstreamApiPath, proxyToKinetic, resolveApiPath, type GatewayResponse } from "../server/enterpriseGateway.ts";
+import { isLocalApiPath, isUpstreamApiPath, proxyToKinetic, resolveApiPath, type GatewayResponse } from "./_lib/gateway.js";
 
 type GatewayRequest = IncomingMessage & { method: string; query: Record<string, string | string[] | undefined>; body?: unknown };
 
