@@ -36,6 +36,7 @@ export async function authenticateSolvexRequest(req: Request): Promise<User | nu
   const openId = createHash("sha256").update(`solvex-tenant:${tenantId}:user:${userId}`).digest("hex");
   await db.upsertUser({
     openId,
+    tenantId,
     email,
     name: [payload.user?.firstName, payload.user?.lastName].filter(Boolean).join(" ") || email,
     loginMethod: "solvex_oidc",
