@@ -20,6 +20,7 @@ type JobView = {
   job?: { status?: string; source_sha256?: string | null };
 };
 type EvidenceView = { state?: string; required?: string[] };
+type SubmissionReceipt = { tenant_id: string; problem: Problem };
 
 async function readJson<T>(response: Response): Promise<T> {
   return response.json() as Promise<T>;
@@ -31,6 +32,7 @@ export function SolvexProblemIntake() {
   const [ready, setReady] = useState(false);
   const [readinessDetail, setReadinessDetail] = useState("Checking tenant persistence…");
   const [problems, setProblems] = useState<Problem[]>([]);
+  const [submissionReceipt, setSubmissionReceipt] = useState<SubmissionReceipt | null>(null);
   const [jobs, setJobs] = useState<Record<string, JobView>>({});
   const [evidence, setEvidence] = useState<Record<string, EvidenceView>>({});
   const [engineBoundary, setEngineBoundary] = useState("Engine dispatch has not been read.");
@@ -66,6 +68,20 @@ export function SolvexProblemIntake() {
         throw new Error("Verified tenant claims were not returned.");
       }
       setSession(identity);
+      let cachedReceipt: SubmissionReceipt | null = null;
+      try {
+        const rawReceipt = window.sessionStorage.getItem("solvex:last-problem-receipt");
+        if (rawReceipt) {
+          const parsed = JSON.parse(rawReceipt) as SubmissionReceipt;
+          if (parsed?.tenant_id === identity.tenant.tenant_id && parsed.problem?.id) cachedReceipt = parsed;
+          else {
+            window.sessionStorage.removeItem("solvex:last-problem-receipt");
+            setNotice("A previous submission belongs to a different business tenant session and is intentionally hidden. Sign in to the tenant used for that submission to view it.");
+          }
+        }
+      } catch {
+        window.sessionStorage.removeItem("solvex:last-problem-receipt");
+      }
 
       const readyResponse = await fetch("/api/enterprise/readyz", {
         credentials: "include",
@@ -90,6 +106,12 @@ export function SolvexProblemIntake() {
       const listBody = await readJson<{ problems?: Problem[] }>(listResponse);
       const nextProblems = Array.isArray(listBody.problems) ? listBody.problems : [];
       setProblems(nextProblems);
+      if (cachedReceipt && nextProblems.some(problem => problem.id === cachedReceipt!.problem.id)) {
+        window.sessionStorage.removeItem("solvex:last-problem-receipt");
+        setSubmissionReceipt(null);
+      } else {
+        setSubmissionReceipt(cachedReceipt);
+      }
 
       const sessionBoundary = await fetch("/api/enterprise/session", { credentials: "include", cache: "no-store" });
       if (sessionBoundary.ok) {
@@ -154,9 +176,12 @@ export function SolvexProblemIntake() {
         }),
       });
       const payload = await readJson<{ state?: string; problem?: Problem; message?: string }>(response);
-      if (!response.ok || payload.state !== "PERSISTED_PENDING_REVIEW") {
+      if (!response.ok || payload.state !== "PERSISTED_PENDING_REVIEW" || !payload.problem?.id || !session.tenant?.tenant_id) {
         throw new Error(payload.message || payload.state || `Problem submission was not confirmed (HTTP ${response.status}).`);
       }
+      const receipt: SubmissionReceipt = { tenant_id: session.tenant.tenant_id, problem: payload.problem };
+      window.sessionStorage.setItem("solvex:last-problem-receipt", JSON.stringify(receipt));
+      setSubmissionReceipt(receipt);
       setNotice(
         `Persisted under the verified tenant. Problem ID: ${payload.problem?.id ?? "confirmed"}. Awaiting authorized human review; no solution job was started.`,
       );
@@ -253,6 +278,21 @@ export function SolvexProblemIntake() {
           <p className="status-text status-blocked" role="alert">
             {ready ? "This tenant role is not authorized to submit problem records." : "Submission is disabled until enterprise persistence readiness is confirmed."}
           </p>
+        )}
+
+        {submissionReceipt && !problems.some(problem => problem.id === submissionReceipt.problem.id) && (
+          <div className="terminal-problem-history" role="status">
+            <div className="panel-title">SAVED SUBMISSION RECEIPT <span>{submissionReceipt.problem.status}</span></div>
+            <div className="terminal-problem-row">
+              <div>
+                <strong>{submissionReceipt.problem.title}</strong>
+                <small>{submissionReceipt.problem.id}</small>
+                <small>{new Date(submissionReceipt.problem.created_at).toLocaleString()} · persisted under the verified tenant</small>
+              </div>
+              <span>{submissionReceipt.problem.status}</span>
+            </div>
+            <p className="status-text status-blocked" style={{ marginTop: 10 }}>The submission endpoint confirmed this record, but the tenant-scoped history request did not return it. The receipt is shown only for the same verified tenant. Refresh or sign in to the business tenant used for submission; SOLVEX will not bypass tenant isolation.</p>
+          </div>
         )}
 
         {problems.length > 0 && (
