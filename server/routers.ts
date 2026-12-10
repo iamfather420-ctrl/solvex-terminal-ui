@@ -102,11 +102,10 @@ export const appRouter = router({
           throw new TRPCError({ code: "PRECONDITION_FAILED", message: error instanceof Error ? error.message : "Customer intake handoff from uarefake.com failed closed." });
         }
         for (const item of upstream) {
-          const existing = await db.getCustomerProblemBySource(tenantId, "UAREFAKE_COM", item.id);
-          if (existing) continue;
           const localId = createHash("sha256").update("solvex-terminal|" + tenantId + "|" + item.id).digest("hex").slice(0, 24);
+          if (await db.getCustomerProblem(localId, tenantId)) continue;
           await db.createCustomerProblem({
-            id: localId, tenantId, sourceSystem: "UAREFAKE_COM", sourceProblemId: item.id,
+            id: localId, tenantId,
             requirements: item.title + "\n\n" + item.description,
             constraints: JSON.stringify(item.constraints), desiredOutcomes: JSON.stringify([]),
             confidentialityClassification: "CONFIDENTIAL", ownerId: ctx.user.id,
