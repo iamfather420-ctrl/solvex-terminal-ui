@@ -113,8 +113,6 @@ export function ProofStatusPanel() {
 
   useEffect(() => {
     void load();
-    const timer = window.setInterval(() => { void load(); }, 20_000);
-    return () => window.clearInterval(timer);
   }, [load]);
 
   const selectedProblem = problems.find(problem => problem.id === selectedProblemId) ?? problems[0] ?? null;
