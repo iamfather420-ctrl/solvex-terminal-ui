@@ -83,6 +83,10 @@ export function useAuth(options?: UseAuthOptions) {
   useEffect(() => {
     if (!redirectOnUnauthenticated) return;
     if (meQuery.isLoading || logoutMutation.isPending) return;
+    // An auth lookup failure is not proof that the user is signed out. Keep
+    // the current session attempt intact and surface the error instead of
+    // immediately starting another OIDC redirect.
+    if (meQuery.error) return;
     if (state.user) return;
     if (typeof window === "undefined") return;
     if (redirectPath && window.location.pathname === redirectPath) return;
@@ -96,6 +100,7 @@ export function useAuth(options?: UseAuthOptions) {
     redirectOnUnauthenticated,
     redirectPath,
     logoutMutation.isPending,
+    meQuery.error,
     meQuery.isLoading,
     state.user,
   ]);
