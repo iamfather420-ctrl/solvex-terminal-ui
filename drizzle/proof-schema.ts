@@ -26,7 +26,7 @@ export const solutionJobs = mysqlTable("solution_jobs", {
 export const solutionArtifacts = mysqlTable("solution_artifacts", {
   id: id("id"), jobId: varchar("jobId", { length: 24 }).notNull(), tenantId: tenant(),
   artifactId: varchar("artifactId", { length: 160 }).notNull(), sha256: varchar("sha256", { length: 64 }).notNull(),
-  sourceLocation: text("sourceLocation"), generationStatus: varchar("generationStatus", { length: 40 }).notNull(),
+  artifactSource: text("artifactSource"), sourceLocation: text("sourceLocation"), generationStatus: varchar("generationStatus", { length: 40 }).notNull(),
   immutableContentReference: text("immutableContentReference"), createdAt: createdAt(),
 });
 export const proofTestRuns = mysqlTable("proof_test_runs", {
