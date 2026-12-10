@@ -152,8 +152,8 @@ export function SolvexProblemIntake() {
         <div className="terminal-boundary-note" style={{ margin: "14px 0 16px" }}>
           <AlertTriangle size={16} style={{ flexShrink: 0, marginTop: 1 }} />
           <p>
-            A problem record is not a solution. Customer-agreed acceptance criteria and scoped human approvals are
-            required before generation. A generated artifact is not proof of correct operation.
+            A problem record is not a solution. Authenticated tenant members can self-serve candidate generation
+            and bounded pre-purchase testing after agreeing measurable criteria. Production release and delivery remain gated.
           </p>
         </div>
 
