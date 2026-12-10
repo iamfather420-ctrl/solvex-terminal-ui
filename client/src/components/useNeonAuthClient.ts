@@ -11,27 +11,19 @@ export function useNeonAuthClient(): { client: AuthClient | null; error: string 
   useEffect(() => {
     let active = true;
 
-    // Load Neon's documented React adapter alongside the client. The adapter
-    // factory is required for React integrations and gives us one stable,
-    // typed Better Auth API instead of relying on a CDN's default export shape.
-    Promise.all([
-      import(/* @vite-ignore */ "https://esm.sh/@neon/auth@0.8.2?bundle"),
-      import(/* @vite-ignore */ "https://esm.sh/@neon/auth@0.8.2/react/adapters?bundle&external=react"),
-    ])
-      .then(([sdk, adapters]: [any, any]) => {
+    // This app uses the vanilla Better Auth method API (email sign-in,
+    // sign-up, and session checks), not React's useSession hook. Neon
+    // explicitly supports omitting the React adapter for this use case.
+    // Keep the SDK bundled separately and avoid a browser CDN import that
+    // leaves a bare "react" specifier unresolved.
+    import(/* @vite-ignore */ "https://esm.sh/@neon/auth@0.8.2?bundle")
+      .then((sdk: any) => {
         const createAuthClient = sdk.createAuthClient ?? sdk.default?.createAuthClient;
-        const BetterAuthReactAdapter = adapters.BetterAuthReactAdapter ?? adapters.default?.BetterAuthReactAdapter;
         if (typeof createAuthClient !== "function") {
           throw new Error("Neon Auth SDK did not expose createAuthClient.");
         }
-        if (typeof BetterAuthReactAdapter !== "function") {
-          throw new Error("Neon Auth React adapter could not be loaded.");
-        }
 
-        const next = createAuthClient(NEON_AUTH_URL, {
-          adapter: BetterAuthReactAdapter(),
-        });
-
+        const next = createAuthClient(NEON_AUTH_URL);
         if (
           typeof next?.signIn?.email !== "function" ||
           typeof next?.signUp?.email !== "function" ||
