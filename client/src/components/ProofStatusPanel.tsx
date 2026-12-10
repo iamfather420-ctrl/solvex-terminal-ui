@@ -13,7 +13,10 @@ const stages = [
 
 export function ProofStatusPanel() {
   const [problemId, setProblemId] = useState("");
-  const [engineProblemId, setEngineProblemId] = useState("");
+  const [engineProblemId, setEngineProblemId] = useState(() => {
+    const candidate = new URLSearchParams(window.location.search).get("problemId") ?? "";
+    return /^PRB-[a-f0-9]{24}$/.test(candidate) ? candidate : "";
+  });
   const problems = trpc.proof.problems.list.useQuery(undefined, { retry: false });
   const jitSource = trpc.proof.jit.readSource.useQuery(
     { problemId: engineProblemId },
