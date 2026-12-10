@@ -16,8 +16,9 @@ export function useNeonAuthClient(): { client: AuthClient | null; error: string 
         const createAuthClient = sdk.createAuthClient ?? sdk.default?.createAuthClient;
         if (typeof createAuthClient !== "function") throw new Error("Neon Auth SDK did not expose createAuthClient.");
         const created = createAuthClient(NEON_AUTH_URL);
-        // Accommodate both the public API shape and wrapped adapter shape.
-        const next = created?.adapter ?? created;
+        // createAuthClient() already returns the public Better Auth client.
+        // Do not unwrap `.adapter`: that is not the documented browser API.
+        const next = created;
         if (typeof next?.signIn?.email !== "function" || typeof next?.signUp?.email !== "function" || typeof next?.getSession !== "function") {
           throw new Error("Neon Auth loaded, but its email sign-in methods were unavailable. Reload the page; if this continues, the deployed SDK bundle is incompatible.");
         }
