@@ -3,6 +3,7 @@ import { CheckCircle2, CircleDot, FileCheck2, LockKeyhole, LogOut, ShieldCheck, 
 import { startLogin } from "@/const";
 import { SolvexProblemIntake } from "@/components/SolvexProblemIntake";
 import { ProofStatusPanel } from "@/components/ProofStatusPanel";
+import { ProofWorkflowControls } from "@/components/ProofWorkflowControls";
 
 type TenantSession = {
   user?: { email?: string };
@@ -26,10 +27,10 @@ function StatusTile({ label, value, detail, tone = "neutral" }: {
 
 const stages = [
   { number: "01", title: "Problem intake", detail: "Capture the real business problem and its constraints.", state: "active" },
-  { number: "02", title: "Human review", detail: "An authorized person reviews the submitted problem.", state: "gated" },
-  { number: "03", title: "Solution generation", detail: "The engine works only after the required authorization.", state: "gated" },
+  { number: "02", title: "Acceptance criteria", detail: "Tenant members define and agree measurable criteria before creating a candidate.", state: "active" },
+  { number: "03", title: "Candidate generation", detail: "Create a tenant-scoped JIT candidate after criteria agreement.", state: "active" },
   { number: "04", title: "Independent verification", detail: "Check the solution and its supporting evidence independently.", state: "gated" },
-  { number: "05", title: "Evidence + JIT software", detail: "Return proof and company-tailored software when the required checks pass.", state: "gated" },
+  { number: "05", title: "Evidence + JIT candidate", detail: "Run bounded pre-purchase tests; factual verification and delivery remain separate gates.", state: "active" },
 ] as const;
 
 export default function Home() {
@@ -135,8 +136,8 @@ export default function Home() {
           />
           <StatusTile
             label="EXECUTION"
-            value="HUMAN-GATED"
-            detail="Submission does not authorize generation or execution."
+            value="CANDIDATE SELF-SERVICE"
+            detail="Candidate generation and bounded pre-purchase testing are tenant self-service; production remains gated."
             tone="gated"
           />
           <StatusTile
@@ -149,6 +150,7 @@ export default function Home() {
 
         {sessionError && <p className="status-text status-blocked" role="alert">{sessionError}</p>}
         <SolvexProblemIntake />
+        <ProofWorkflowControls authenticated={authenticated} />
         <ProofStatusPanel />
 
         <section className="terminal-lifecycle panel">
