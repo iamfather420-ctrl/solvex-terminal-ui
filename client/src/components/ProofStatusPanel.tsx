@@ -199,7 +199,7 @@ export function ProofStatusPanel() {
                         <div style={{ minWidth: 0 }}>
                           <div style={{ display: "flex", justifyContent: "space-between", gap: 8 }}>
                             <strong style={{ fontSize: 11 }}>{String(stage.stage_number).padStart(2, "0")} · {stage.stage_name}</strong>
-                            <span className={passed ? "status-text status-live" : "status-text status-blocked"}>{stage.status}</span>
+                            <span className={passed ? "status-text status-live" : failed ? "status-text status-blocked" : "status-text"}>{stage.status}</span>
                           </div>
                           {stage.reason && <p style={{ color: "var(--muted)", fontSize: 10, margin: "4px 0" }}>{stage.reason}</p>}
                           {stage.recorded_at && <p style={{ color: "var(--dim)", font: "9px 'IBM Plex Mono'", margin: 0 }}>Recorded {new Date(stage.recorded_at).toLocaleString()}</p>}
