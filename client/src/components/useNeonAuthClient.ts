@@ -10,24 +10,47 @@ export function useNeonAuthClient(): { client: AuthClient | null; error: string 
 
   useEffect(() => {
     let active = true;
-    const sdkUrl = "https://esm.sh/@neon/auth@0.8.2?bundle";
-    import(/* @vite-ignore */ sdkUrl)
-      .then((sdk: any) => {
+
+    // Load Neon's documented React adapter alongside the client. The adapter
+    // factory is required for React integrations and gives us one stable,
+    // typed Better Auth API instead of relying on a CDN's default export shape.
+    Promise.all([
+      import(/* @vite-ignore */ "https://esm.sh/@neon/auth@0.8.2?bundle"),
+      import(/* @vite-ignore */ "https://esm.sh/@neon/auth@0.8.2/react/adapters?bundle&external=react"),
+    ])
+      .then(([sdk, adapters]: [any, any]) => {
         const createAuthClient = sdk.createAuthClient ?? sdk.default?.createAuthClient;
-        if (typeof createAuthClient !== "function") throw new Error("Neon Auth SDK did not expose createAuthClient.");
-        const created = createAuthClient(NEON_AUTH_URL);
-        // createAuthClient() already returns the public Better Auth client.
-        // Do not unwrap `.adapter`: that is not the documented browser API.
-        const next = created;
-        if (typeof next?.signIn?.email !== "function" || typeof next?.signUp?.email !== "function" || typeof next?.getSession !== "function") {
-          throw new Error("Neon Auth loaded, but its email sign-in methods were unavailable. Reload the page; if this continues, the deployed SDK bundle is incompatible.");
+        const BetterAuthReactAdapter = adapters.BetterAuthReactAdapter ?? adapters.default?.BetterAuthReactAdapter;
+        if (typeof createAuthClient !== "function") {
+          throw new Error("Neon Auth SDK did not expose createAuthClient.");
+        }
+        if (typeof BetterAuthReactAdapter !== "function") {
+          throw new Error("Neon Auth React adapter could not be loaded.");
+        }
+
+        const next = createAuthClient(NEON_AUTH_URL, {
+          adapter: BetterAuthReactAdapter(),
+        });
+
+        if (
+          typeof next?.signIn?.email !== "function" ||
+          typeof next?.signUp?.email !== "function" ||
+          typeof next?.getSession !== "function"
+        ) {
+          const available = next && typeof next === "object" ? Object.keys(next).join(", ") : typeof next;
+          throw new Error(`Neon Auth initialized with an unexpected client shape (available: ${available || "none"}).`);
         }
         if (active) setClient(next);
       })
       .catch((cause: unknown) => {
-        if (active) setError(cause instanceof Error ? cause.message : "Secure authentication could not be loaded.");
+        if (active) {
+          setError(cause instanceof Error ? cause.message : "Secure authentication could not be loaded.");
+        }
       });
-    return () => { active = false; };
+
+    return () => {
+      active = false;
+    };
   }, []);
 
   return { client, error };
