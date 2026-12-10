@@ -10,7 +10,7 @@ export function useNeonAuthClient(): { client: AuthClient | null; error: string 
 
   useEffect(() => {
     let active = true;
-    const sdkUrl = "https://esm.sh/@neon/auth@0.8.2?bundle";
+    const sdkUrl = "https://esm.sh/@neon/auth@0.8.2?bundle&external=none";
 
     // Use the vanilla Neon SDK. React hooks are not used by this page, so the
     // optional React adapter must not be part of the authentication bootstrap.
