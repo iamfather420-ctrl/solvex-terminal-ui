@@ -172,7 +172,7 @@ async function proxySolvexAuth(req: Request, res: Response) {
     if (cookies?.length) res.setHeader("set-cookie", cookies);
     else {
       const combined = upstream.headers.get("set-cookie");
-      if (combined) res.setHeader("set-cookie", combined.split(/,(?=\\s*[A-Za-z0-9!#$%&'*+.^_|~-]+=)/));
+      if (combined) res.setHeader("set-cookie", combined.split(/,(?=\s*[A-Za-z0-9[A-Za-z0-9!#$%&'*+.^_|~-]+=)/));
     }
     if (!upstream.headers.has("cache-control")) res.setHeader("Cache-Control", "no-store");
     if (req.method === "HEAD" || upstream.status === 204 || upstream.status === 304) return res.end();
