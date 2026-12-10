@@ -188,6 +188,16 @@ export async function createCustomerProblem(values: typeof customerProblems.$inf
   if (!db) throw new Error("Database is not available");
   await db.insert(customerProblems).values(values);
 }
+export async function getCustomerProblemBySource(tenantId: string, sourceSystem: string, sourceProblemId: string) {
+  const db = await getDb();
+  if (!db) throw new Error("Database is not available");
+  const rows = await db.select().from(customerProblems).where(and(
+    eq(customerProblems.tenantId, tenantId),
+    eq(customerProblems.sourceSystem, sourceSystem),
+    eq(customerProblems.sourceProblemId, sourceProblemId),
+  )).limit(1);
+  return rows[0];
+}
 export async function listCustomerProblems(tenantId: string) {
   const db = await getDb();
   if (!db) throw new Error("Database is not available");

@@ -6,7 +6,7 @@ import { z } from "zod";
 import { nanoid } from "nanoid";
 import { createHash } from "node:crypto";
 import * as db from "./db";
-import { executeSolvexJitArtifact, retrieveSolvexJitArtifact, type SolvexJitArtifact } from "./solvexAdapter";
+import { executeSolvexJitArtifact, retrieveSolvexJitArtifact, listEnterpriseCustomerProblems, type SolvexJitArtifact } from "./solvexAdapter";
 import { requiresApproval, requestCommand, executeApprovedCommand, interruptCommand, pauseSession, resumeSession, takeSessionControl, handBackSessionControl, stopSession, runnerStatus } from "./terminal";
 
 const statusCatalog = {
@@ -91,8 +91,35 @@ export const appRouter = router({
     identity: protectedProcedure.query(({ ctx }) => ({ userId: ctx.user.id, tenantRole: ctx.tenantRole ?? null })),
     problems: router({
       list: protectedProcedure.query(async ({ ctx }) => {
-        if (!ctx.user.tenantId) throw new TRPCError({ code: "FORBIDDEN", message: "A verified tenant membership is required." });
-        return db.listCustomerProblems(ctx.user.tenantId);
+        const tenantId = ctx.user.tenantId;
+        if (!tenantId) throw new TRPCError({ code: "FORBIDDEN", message: "A verified tenant membership is required." });
+        // Read-through handoff: fetch only records belonging to the independently
+        // authenticated tenant, then import each .com submission idempotently.
+        let upstream;
+        try {
+          upstream = await listEnterpriseCustomerProblems(tenantId);
+        } catch (error) {
+          throw new TRPCError({ code: "PRECONDITION_FAILED", message: error instanceof Error ? error.message : "Customer intake handoff from uarefake.com failed closed." });
+        }
+        for (const item of upstream) {
+          const existing = await db.getCustomerProblemBySource(tenantId, "UAREFAKE_COM", item.id);
+          if (existing) continue;
+          const localId = createHash("sha256").update("solvex-terminal|" + tenantId + "|" + item.id).digest("hex").slice(0, 24);
+          await db.createCustomerProblem({
+            id: localId, tenantId, sourceSystem: "UAREFAKE_COM", sourceProblemId: item.id,
+            requirements: item.title + "\n\n" + item.description,
+            constraints: JSON.stringify(item.constraints), desiredOutcomes: JSON.stringify([]),
+            confidentialityClassification: "CONFIDENTIAL", ownerId: ctx.user.id,
+            status: "REQUIREMENTS_CAPTURED",
+          });
+          await db.insertProofStageEvent({
+            id: nanoid(12), tenantId, problemId: localId, stage: "COM_PROBLEM_IMPORTED",
+            state: "PASS", actorId: ctx.user.id, source: "UAREFAKE_COM_IMPORT",
+            linkedRecordId: localId, evidenceAvailable: 1,
+            limitation: "Imported tenant-bound uarefake.com submission " + item.id + " (" + item.status + "); customer acceptance criteria and JIT generation remain to be completed by the customer in this terminal.",
+          });
+        }
+        return db.listCustomerProblems(tenantId);
       }),
       create: protectedProcedure.input(z.object({
         requirements: z.string().min(20).max(12000),
