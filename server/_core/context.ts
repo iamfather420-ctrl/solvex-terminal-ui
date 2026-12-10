@@ -20,7 +20,15 @@ export async function authenticateSolvexRequest(req: Request): Promise<User | nu
     cache: "no-store",
     signal: AbortSignal.timeout(8000),
   });
-  if (!response.ok) return null;
+
+  // Only an explicit invalid/expired/revoked session is an unauthenticated
+  // result. Treat upstream outages and unexpected responses as errors, not as
+  // sign-out: collapsing these states to null makes the browser restart OIDC.
+  if (response.status === 401 || response.status === 403) return null;
+  if (!response.ok) {
+    throw new Error(`SOLVEX tenant-session validation failed with HTTP ${response.status}`);
+  }
+
   const payload = await response.json() as {
     user?: { id?: string | number; email?: string; firstName?: string | null; lastName?: string | null };
     tenant?: { tenant_id?: string; user_id?: string | number; email?: string; role?: string };
@@ -30,7 +38,9 @@ export async function authenticateSolvexRequest(req: Request): Promise<User | nu
   (req as Request & { tenantRole?: string | null }).tenantRole = payload.tenant?.role ?? null;
   const userId = payload.tenant?.user_id ?? payload.user?.id;
   const email = payload.tenant?.email ?? payload.user?.email;
-  if (!tenantId || userId === undefined || !email || !payload.signed_token) return null;
+  if (!tenantId || userId === undefined || !email || !payload.signed_token) {
+    throw new Error("SOLVEX tenant-session returned HTTP success without the required tenant identity claims");
+  }
 
   // A tenant-qualified stable key prevents the same identity in two tenants from
   // sharing a local workspace owner record. The client cannot supply this value.
@@ -44,7 +54,9 @@ export async function authenticateSolvexRequest(req: Request): Promise<User | nu
     loginMethod: "solvex_oidc",
     lastSignedIn: new Date(),
   });
-  return (await db.getUserByOpenId(openId)) ?? null;
+  const user = await db.getUserByOpenId(openId);
+  if (!user) throw new Error("SOLVEX tenant session was valid, but the terminal user record could not be loaded");
+  return user;
 }
 
 export type TrpcContext = {
@@ -56,9 +68,10 @@ export type TrpcContext = {
 };
 
 export async function createContext(opts: CreateExpressContextOptions): Promise<TrpcContext> {
-  let user: User | null = null;
-  try { user = await authenticateSolvexRequest(opts.req); }
-  catch (error) { console.warn("[SOLVEX auth] Session validation unavailable:", error instanceof Error ? error.message : "unknown error"); }
+  // Do not convert database, network, or upstream authentication failures into
+  // user=null. That made a valid browser session look signed out and triggered
+  // repeated OIDC redirects. tRPC should surface the infrastructure failure.
+  const user = await authenticateSolvexRequest(opts.req);
   const tenantRole = (opts.req as Request & { tenantRole?: string }).tenantRole ?? null;
   return { req: opts.req, res: opts.res, user, tenantId: user?.tenantId ?? null, tenantRole };
 }
