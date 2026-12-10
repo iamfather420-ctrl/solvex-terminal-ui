@@ -43,6 +43,13 @@
       "when": 1796820000001,
       "tag": "0005_tenant_role",
       "breakpoints": true
+    },
+    {
+      "idx": 6,
+      "version": "5",
+      "when": 1796820000002,
+      "tag": "0006_artifact_source",
+      "breakpoints": true
     }
   ]
 }

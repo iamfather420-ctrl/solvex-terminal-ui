@@ -1,7 +1,7 @@
-import { and, desc, eq, inArray } from "drizzle-orm";
+import { and, desc, eq, inArray, isNull } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/mysql2";
 import mysql from "mysql2/promise";
-import { InsertUser, User, activityEvents, approvalRequests, evidence, projects, terminalCommands, users, workspaceSessions, customerProblems, acceptanceCriteria, proofOperationApprovals, proofStageEvents, solutionJobs, solutionArtifacts } from "../drizzle/schema";
+import { InsertUser, User, activityEvents, approvalRequests, evidence, projects, terminalCommands, users, workspaceSessions, customerProblems, acceptanceCriteria, proofOperationApprovals, proofStageEvents, solutionJobs, solutionArtifacts, proofTestRuns } from "../drizzle/schema";
 import { ENV } from './_core/env';
 
 const IDLE_TIMEOUT_MS = 240_000;
@@ -232,10 +232,59 @@ export async function decideProofOperationApproval(input: {
   }).where(and(eq(proofOperationApprovals.id, input.id), eq(proofOperationApprovals.tenantId, input.tenantId), eq(proofOperationApprovals.status, "PENDING")));
   return result;
 }
+export async function consumeProofOperationApproval(input: {
+  id: string; tenantId: string; problemId: string; jobId: string | null;
+  artifactDigest: string | null; approvalType: "REQUIREMENTS_SUBMISSION" | "ARTIFACT_GENERATION" | "SANDBOX_EXECUTION";
+}) {
+  const db = await getDb();
+  if (!db) throw new Error("Database is not available");
+  const result = await db.update(proofOperationApprovals).set({
+    status: "REVOKED", reason: "Consumed for one authorized operation.", decidedAt: new Date(),
+  }).where(and(
+    eq(proofOperationApprovals.id, input.id),
+    eq(proofOperationApprovals.tenantId, input.tenantId),
+    eq(proofOperationApprovals.problemId, input.problemId),
+    input.jobId === null ? isNull(proofOperationApprovals.jobId) : eq(proofOperationApprovals.jobId, input.jobId),
+    input.artifactDigest === null
+      ? isNull(proofOperationApprovals.artifactDigest)
+      : eq(proofOperationApprovals.artifactDigest, input.artifactDigest),
+    eq(proofOperationApprovals.approvalType, input.approvalType),
+    eq(proofOperationApprovals.status, "APPROVED"),
+  ));
+  return Number((result as unknown as { affectedRows?: number }).affectedRows ?? 0) === 1;
+}
+
 export async function listProofStageEvents(problemId: string, tenantId: string) {
   const db = await getDb();
   if (!db) throw new Error("Database is not available");
   return db.select().from(proofStageEvents).where(and(eq(proofStageEvents.problemId, problemId), eq(proofStageEvents.tenantId, tenantId))).orderBy(desc(proofStageEvents.createdAt)).limit(100);
+}
+
+export async function listSolutionJobs(problemId: string, tenantId: string) {
+  const db = await getDb();
+  if (!db) throw new Error("Database is not available");
+  return db.select().from(solutionJobs).where(and(
+    eq(solutionJobs.problemId, problemId),
+    eq(solutionJobs.tenantId, tenantId),
+  )).orderBy(desc(solutionJobs.createdAt)).limit(50);
+}
+
+export async function listSolutionArtifacts(jobId: string, tenantId: string) {
+  const db = await getDb();
+  if (!db) throw new Error("Database is not available");
+  return db.select({
+    id: solutionArtifacts.id,
+    jobId: solutionArtifacts.jobId,
+    tenantId: solutionArtifacts.tenantId,
+    artifactId: solutionArtifacts.artifactId,
+    sha256: solutionArtifacts.sha256,
+    sourceLocation: solutionArtifacts.sourceLocation,
+    generationStatus: solutionArtifacts.generationStatus,
+    createdAt: solutionArtifacts.createdAt,
+  }).from(solutionArtifacts).where(and(
+    eq(solutionArtifacts.jobId, jobId),
+    eq(solutionArtifacts.tenantId, tenantId),
+  )).orderBy(desc(solutionArtifacts.createdAt)).limit(50);
 }
 
 export async function getSolutionJob(id: string, tenantId: string, problemId: string) {
@@ -264,4 +313,38 @@ export async function createSolutionJob(values: typeof solutionJobs.$inferInsert
   const db = await getDb();
   if (!db) throw new Error("Database is not available");
   await db.insert(solutionJobs).values(values);
+}
+
+
+export async function createSolutionArtifact(values: typeof solutionArtifacts.$inferInsert) {
+  const db = await getDb();
+  if (!db) throw new Error("Database is not available");
+  await db.insert(solutionArtifacts).values(values);
+}
+
+export async function updateSolutionJobState(input: {
+  id: string; tenantId: string; problemId: string; state: string;
+}) {
+  const db = await getDb();
+  if (!db) throw new Error("Database is not available");
+  await db.update(solutionJobs).set({ state: input.state }).where(and(
+    eq(solutionJobs.id, input.id),
+    eq(solutionJobs.tenantId, input.tenantId),
+    eq(solutionJobs.problemId, input.problemId),
+  ));
+}
+
+export async function createProofTestRun(values: typeof proofTestRuns.$inferInsert) {
+  const db = await getDb();
+  if (!db) throw new Error("Database is not available");
+  await db.insert(proofTestRuns).values(values);
+}
+
+export async function listProofTestRuns(jobId: string, tenantId: string) {
+  const db = await getDb();
+  if (!db) throw new Error("Database is not available");
+  return db.select().from(proofTestRuns).where(and(
+    eq(proofTestRuns.jobId, jobId),
+    eq(proofTestRuns.tenantId, tenantId),
+  )).orderBy(desc(proofTestRuns.createdAt)).limit(100);
 }
