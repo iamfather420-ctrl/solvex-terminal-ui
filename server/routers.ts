@@ -4,7 +4,9 @@ import { protectedProcedure, publicProcedure, router } from "./_core/trpc";
 import { TRPCError } from "@trpc/server";
 import { z } from "zod";
 import { nanoid } from "nanoid";
+import { createHash } from "node:crypto";
 import * as db from "./db";
+import { executeSolvexJitArtifact, retrieveSolvexJitArtifact, type SolvexJitArtifact } from "./solvexAdapter";
 import { requiresApproval, requestCommand, executeApprovedCommand, interruptCommand, pauseSession, resumeSession, takeSessionControl, handBackSessionControl, stopSession, runnerStatus } from "./terminal";
 
 const statusCatalog = {
@@ -23,7 +25,7 @@ export const appRouter = router({
     logout: publicProcedure.mutation(async ({ ctx }) => {
       const sid = (ctx.req.headers.cookie ?? "").split(";").map(part => part.trim()).find(part => part.startsWith("sid="))?.slice(4);
       if (sid && /^[a-f0-9]{64}$/.test(sid)) {
-        const origin = (process.env.SOLVEX_KINETIC_ORIGIN || process.env.SOLVEX_AUTH_ORIGIN || "https://solvex-kinetic-120-clone.onrender.com").replace(/\/+$/, "");
+                const origin = (process.env.SOLVEX_AUTH_ORIGIN || "https://solvex-kinetic-120-clone.onrender.com").replace(/\/+$/, "");
         try { await fetch(`${origin}/api/logout`, { headers: { authorization: `Bearer ${sid}` }, redirect: "manual", signal: AbortSignal.timeout(8000) }); } catch { /* clear local cookie even if remote logout is unavailable */ }
       }
       ctx.res.clearCookie("sid", { path: "/", secure: true, sameSite: "lax", maxAge: 0 });
@@ -86,6 +88,7 @@ export const appRouter = router({
   }),
 
   proof: router({
+    identity: protectedProcedure.query(({ ctx }) => ({ userId: ctx.user.id, tenantRole: ctx.tenantRole ?? null })),
     problems: router({
       list: protectedProcedure.query(async ({ ctx }) => {
         if (!ctx.user.tenantId) throw new TRPCError({ code: "FORBIDDEN", message: "A verified tenant membership is required." });
@@ -134,6 +137,13 @@ export const appRouter = router({
       }),
     }),
     jobs: router({
+      list: protectedProcedure.input(z.object({ problemId: z.string().min(1) })).query(async ({ ctx, input }) => {
+        const tenantId = ctx.user.tenantId;
+        if (!tenantId || !(await db.getCustomerProblem(input.problemId, tenantId))) {
+          throw new TRPCError({ code: "NOT_FOUND", message: "Problem not found." });
+        }
+        return db.listSolutionJobs(input.problemId, tenantId);
+      }),
       create: protectedProcedure.input(z.object({ problemId: z.string().min(1) })).mutation(async ({ ctx, input }) => {
         const tenantId = ctx.user.tenantId;
         if (!tenantId || !(await db.getCustomerProblem(input.problemId, tenantId))) {
@@ -143,86 +153,185 @@ export const appRouter = router({
         if (criteria.length === 0 || criteria.some(item => item.status !== "AGREED" || !item.agreedByActorId)) {
           throw new TRPCError({ code: "PRECONDITION_FAILED", message: "A solution job requires customer-agreed, measurable acceptance criteria." });
         }
-        const approvals = await db.listProofOperationApprovals(tenantId, input.problemId);
-        const requirementsApproval = approvals.find(item =>
-          item.approvalType === "REQUIREMENTS_SUBMISSION" && item.status === "APPROVED"
-          && item.jobId === null && item.artifactDigest === null,
-        );
-        if (!requirementsApproval) {
-          throw new TRPCError({ code: "PRECONDITION_FAILED", message: "A tenant-scoped requirements-submission approval is required before creating a solution job." });
-        }
+        // Authenticated tenant members may create a bounded pre-purchase candidate job.
+        // Customer agreement on measurable criteria is the explicit intake authorization.
         const id = nanoid(12);
         await db.createSolutionJob({
           id, tenantId, problemId: input.problemId, state: "ACCEPTANCE_CRITERIA_AGREED",
-          approvalReferences: JSON.stringify([requirementsApproval.id]),
+          approvalReferences: JSON.stringify([]),
         });
         await db.insertProofStageEvent({
           id: nanoid(12), tenantId, problemId: input.problemId, jobId: id,
           stage: "ACCEPTANCE_CRITERIA_AGREED", state: "PASS", actorId: ctx.user.id,
-          source: "CUSTOMER_AGREEMENT_AND_SCOPED_APPROVAL", linkedRecordId: requirementsApproval.id,
-          evidenceAvailable: 1, limitation: "Job created; artifact generation remains separately approval-gated.",
+          source: "CUSTOMER_SELF_SERVICE_ACCEPTANCE", linkedRecordId: id,
+          evidenceAvailable: 1, limitation: "Tenant-scoped candidate job created; production execution, independent verification, delivery, and payment remain blocked.",
         });
         return { jobId: id, state: "ACCEPTANCE_CRITERIA_AGREED" as const };
       }),
-    }),
-    jit: router({
-      readSource: protectedProcedure.input(z.object({
-        problemId: z.string().regex(/^PRB-[a-f0-9]{24}$/),
-      })).query(async ({ ctx, input }) => {
+      generate: protectedProcedure.input(z.object({
+        problemId: z.string().min(1), jobId: z.string().min(1),
+      })).mutation(async ({ ctx, input }) => {
         const tenantId = ctx.user.tenantId;
         if (!tenantId) throw new TRPCError({ code: "FORBIDDEN", message: "A verified tenant membership is required." });
-
-        const serviceToken = process.env.SOLVEX_KINETIC_SERVICE_TOKEN ?? "";
-        const origin = (process.env.SOLVEX_KINETIC_ORIGIN || process.env.SOLVEX_AUTH_ORIGIN || "https://solvex-kinetic-120-clone.onrender.com").replace(/\/+$/, "");
-        if (!serviceToken) {
-          throw new TRPCError({ code: "PRECONDITION_FAILED", message: "The server-side Kinetic service credential is not configured; source retrieval remains blocked." });
+        const problem = await db.getCustomerProblem(input.problemId, tenantId);
+        const job = await db.getSolutionJob(input.jobId, tenantId, input.problemId);
+        if (!problem || !job) throw new TRPCError({ code: "NOT_FOUND", message: "Tenant-owned problem or solution job not found." });
+        if (job.state !== "ACCEPTANCE_CRITERIA_AGREED") {
+          throw new TRPCError({ code: "PRECONDITION_FAILED", message: "This job has already entered artifact generation; create a new job for a new artifact version." });
         }
-
-        let response: Response;
+        const criteria = await db.listAcceptanceCriteria(input.problemId, tenantId);
+        if (!criteria.length || criteria.some(item => item.status !== "AGREED" || !item.agreedByActorId)) {
+          throw new TRPCError({ code: "PRECONDITION_FAILED", message: "All acceptance criteria must be customer-agreed before generation." });
+        }
+        // Generation is a self-service pre-purchase operation after explicit criteria agreement.
+        const parseList = (value: string, limit: number): string[] => {
+          try {
+            const parsed: unknown = JSON.parse(value);
+            return Array.isArray(parsed)
+              ? parsed.filter((item): item is string => typeof item === "string" && Boolean(item.trim()))
+                .map(item => item.trim().slice(0, 300)).slice(0, limit)
+              : [];
+          } catch { return []; }
+        };
+        const constraints = parseList(problem.constraints, 16);
+        const desiredOutcomes = parseList(problem.desiredOutcomes, 12);
+        const agreedCriteriaText = criteria.map((item, index) =>
+          `Criterion ${index + 1}: ${item.criterionText}\nMeasurable test method: ${item.measurableTestMethod}`,
+        ).join("\n\n").slice(0, 5000);
+        const generationDescription = [
+          problem.requirements.slice(0, 5000),
+          `Constraints: ${constraints.join("; ")}`.slice(0, 1000),
+          `Desired outcomes: ${desiredOutcomes.join("; ")}`.slice(0, 1000),
+          `CUSTOMER-AGREED ACCEPTANCE CRITERIA\n${agreedCriteriaText}`,
+        ].join("\n\n").slice(0, 12000);
+        let generated;
         try {
-          response = await fetch(`${origin}/kinetic/jit/artifacts/${encodeURIComponent(input.problemId)}`, {
-            method: "GET",
-            headers: {
-              authorization: `Bearer ${serviceToken}`,
-              "x-solvex-tenant-id": tenantId,
-              accept: "application/json",
-            },
-            cache: "no-store",
-            signal: AbortSignal.timeout(10000),
+          generated = await retrieveSolvexJitArtifact({
+            title: problem.requirements.slice(0, 300),
+            description: generationDescription,
+            category: "customer-provided",
+            tenantId,
+            constraints,
+            desiredOutcomes,
           });
-        } catch {
-          throw new TRPCError({ code: "SERVICE_UNAVAILABLE", message: "The Kinetic source-readback service is unavailable." });
+        } catch (error) {
+          throw new TRPCError({ code: "PRECONDITION_FAILED", message: error instanceof Error ? error.message : "SOLVEX artifact generation failed closed." });
         }
-
-        if (response.status === 404) throw new TRPCError({ code: "NOT_FOUND", message: "JIT source was not found for this tenant." });
-        if (!response.ok) throw new TRPCError({ code: "PRECONDITION_FAILED", message: "Kinetic refused source retrieval; no artifact was returned." });
-
-        let payload: unknown;
-        try { payload = await response.json(); }
-        catch { throw new TRPCError({ code: "BAD_GATEWAY", message: "Kinetic returned an invalid source-readback response." }); }
-
-        const parsed = z.object({
-          contract: z.literal("SOLVEX_JIT_SOURCE_READBACK_V1"),
-          problemId: z.string(),
-          jobId: z.string(),
-          tenantId: z.string(),
-          artifactId: z.string(),
-          artifactKind: z.literal("JIT_VALIDATOR_SOURCE"),
-          contentType: z.literal("text/javascript"),
-          source: z.string().min(1).max(64 * 1024),
-          artifactSha256: z.string().regex(/^[a-f0-9]{64}$/),
-          sourceSha256: z.string().regex(/^[a-f0-9]{64}$/),
-          executionScope: z.literal("RESTRICTED_VALIDATOR_ONLY"),
-          factualVerification: z.literal("UNVERIFIED"),
-          independentVerification: z.literal("UNVERIFIED"),
-          productionAuthorized: z.literal(false),
-          delivery: z.literal("SANDBOX_REVIEW_ONLY"),
-          persistence: z.string(),
-        }).safeParse(payload);
-        if (!parsed.success || parsed.data.problemId !== input.problemId || parsed.data.tenantId !== tenantId) {
-          throw new TRPCError({ code: "BAD_GATEWAY", message: "Kinetic source response failed tenant, problem, or artifact-contract validation." });
+        const artifact = generated.artifact;
+        const actualDigest = createHash("sha256").update(artifact.source, "utf8").digest("hex");
+        if (actualDigest !== artifact.sha256 || artifact.productionAuthorized !== false || !/^PRB-[a-f0-9]{24}$/.test(artifact.problemId)) {
+          throw new TRPCError({ code: "PRECONDITION_FAILED", message: "Generated artifact failed local identity, digest, or authorization validation." });
         }
-        return parsed.data;
+        const artifactRecordId = nanoid(12);
+        await db.createSolutionArtifact({
+          id: artifactRecordId, jobId: input.jobId, tenantId, artifactId: artifact.artifactId,
+          sha256: actualDigest, artifactSource: artifact.source,
+          sourceLocation: `kinetic-problem:${artifact.problemId}`,
+          generationStatus: "HASH_VERIFIED", immutableContentReference: null,
+        });
+        await db.updateSolutionJobState({ id: input.jobId, tenantId, problemId: input.problemId, state: "ARTIFACT_GENERATED_HASH_VERIFIED" });
+        await db.insertProofStageEvent({
+          id: nanoid(12), tenantId, problemId: input.problemId, jobId: input.jobId,
+          stage: "GENERATED", state: "PASS", actorId: ctx.user.id, source: "KINETIC_ADAPTER",
+          linkedRecordId: artifactRecordId, evidenceAvailable: 1,
+          limitation: "Generated source and SHA-256 were checked and persisted. Build, agreed functional tests, runtime verification, and independent factual assessment have not been established.",
+        });
+        return {
+          artifactRecordId, artifactId: artifact.artifactId, sha256: actualDigest,
+          sourceBytes: Buffer.byteLength(artifact.source, "utf8"), generationStatus: "HASH_VERIFIED",
+          engineStatus: generated.status, factualVerification: "UNVERIFIED",
+          independentVerification: "UNVERIFIED", productionAuthorized: false,
+        } as const;
+      }),
+    }),
+    artifacts: router({
+      list: protectedProcedure.input(z.object({ problemId: z.string().min(1), jobId: z.string().min(1) })).query(async ({ ctx, input }) => {
+        const tenantId = ctx.user.tenantId;
+        if (!tenantId || !(await db.getSolutionJob(input.jobId, tenantId, input.problemId))) {
+          throw new TRPCError({ code: "NOT_FOUND", message: "Tenant-owned solution job not found." });
+        }
+        return db.listSolutionArtifacts(input.jobId, tenantId);
+      }),
+      get: protectedProcedure.input(z.object({
+        problemId: z.string().min(1), jobId: z.string().min(1), artifactDigest: z.string().regex(/^[a-f0-9]{64}$/i),
+      })).query(async ({ ctx, input }) => {
+        const tenantId = ctx.user.tenantId;
+        if (!tenantId || !(await db.getSolutionJob(input.jobId, tenantId, input.problemId))) {
+          throw new TRPCError({ code: "NOT_FOUND", message: "Tenant-owned solution job not found." });
+        }
+        const row = await db.getSolutionArtifact(input.jobId, tenantId, input.artifactDigest.toLowerCase());
+        if (!row || typeof row.artifactSource !== "string") throw new TRPCError({ code: "NOT_FOUND", message: "Persisted artifact not found." });
+        const actual = createHash("sha256").update(row.artifactSource, "utf8").digest("hex");
+        if (actual !== row.sha256) throw new TRPCError({ code: "PRECONDITION_FAILED", message: "Persisted artifact content failed its SHA-256 integrity check." });
+        // Generated source is never returned to the browser; execution retrieves it server-side.
+        return { artifactId: row.artifactId, sha256: row.sha256, sourceBytes: Buffer.byteLength(row.artifactSource, "utf8"), generationStatus: row.generationStatus, productionAuthorized: false as const };
+      }),
+    }),
+    testRuns: router({
+      list: protectedProcedure.input(z.object({ problemId: z.string().min(1), jobId: z.string().min(1) })).query(async ({ ctx, input }) => {
+        const tenantId = ctx.user.tenantId;
+        if (!tenantId || !(await db.getSolutionJob(input.jobId, tenantId, input.problemId))) {
+          throw new TRPCError({ code: "NOT_FOUND", message: "Tenant-owned solution job not found." });
+        }
+        return db.listProofTestRuns(input.jobId, tenantId);
+      }),
+      executeValidator: protectedProcedure.input(z.object({
+        problemId: z.string().min(1), jobId: z.string().min(1),
+        artifactDigest: z.string().regex(/^[a-f0-9]{64}$/i),
+        record: z.record(z.string().min(1).max(120), z.union([z.string().max(2000), z.number().finite(), z.boolean(), z.null()]))
+          .refine(value => Object.keys(value).length > 0 && Object.keys(value).length <= 40, "Test record must contain 1–40 bounded fields."),
+      })).mutation(async ({ ctx, input }) => {
+        const tenantId = ctx.user.tenantId;
+        if (!tenantId || !(await db.getSolutionJob(input.jobId, tenantId, input.problemId))) {
+          throw new TRPCError({ code: "NOT_FOUND", message: "Tenant-owned solution job not found." });
+        }
+        const digest = input.artifactDigest.toLowerCase();
+        const artifactRow = await db.getSolutionArtifact(input.jobId, tenantId, digest);
+        if (!artifactRow || typeof artifactRow.artifactSource !== "string") {
+          throw new TRPCError({ code: "NOT_FOUND", message: "Digest-bound artifact content not found." });
+        }
+        // Exact-digest, tenant-scoped validator execution is available before purchase;
+        // it is not production execution or release authorization.
+        const actualDigest = createHash("sha256").update(artifactRow.artifactSource, "utf8").digest("hex");
+        if (actualDigest !== digest) throw new TRPCError({ code: "PRECONDITION_FAILED", message: "Persisted artifact content failed its SHA-256 integrity check; execution blocked." });
+        const artifact: SolvexJitArtifact = {
+          artifactId: artifactRow.artifactId, problemId: String(artifactRow.sourceLocation ?? "").replace(/^kinetic-problem:/, ""),
+          sha256: digest, source: artifactRow.artifactSource, productionAuthorized: false,
+        };
+        let execution: Record<string, unknown>;
+        try {
+          execution = await executeSolvexJitArtifact({ artifact, record: input.record });
+        } catch (error) {
+          throw new TRPCError({ code: "PRECONDITION_FAILED", message: error instanceof Error ? error.message : "Exact-artifact execution failed closed." });
+        }
+        if (execution.state !== "EXECUTED" || execution.artifactSha256 !== digest || !["PASS", "FAIL"].includes(String(execution.testOutcome))) {
+          throw new TRPCError({ code: "PRECONDITION_FAILED", message: "Kinetic did not return a digest-bound validator execution receipt." });
+        }
+        const result = String(execution.testOutcome);
+        const testRunId = nanoid(12);
+        await db.createProofTestRun({
+          id: testRunId, jobId: input.jobId, tenantId, artifactDigest: digest,
+          testType: "GENERATED_VALIDATOR_CONTRACT", runnerReference: "SOLVEX_KINETIC_JIT_EXECUTE",
+          result, logsReference: JSON.stringify({
+            state: execution.state, missing: execution.missing,
+            executionBoundary: execution.executionBoundary,
+            factualVerification: execution.factualVerification,
+            independentVerification: execution.independentVerification,
+          }),
+        });
+        await db.insertProofStageEvent({
+          id: nanoid(12), tenantId, problemId: input.problemId, jobId: input.jobId,
+          stage: "ARTIFACT_EXECUTION", state: result, actorId: ctx.user.id,
+          source: "DIGEST_BOUND_KINETIC_EXECUTION", linkedRecordId: testRunId, evidenceAvailable: 1,
+          limitation: "Restricted generated-validator contract test only. This does not establish customer acceptance-criteria testing, a production runtime, or independent factual verification.",
+        });
+        return {
+          testRunId, artifactDigest: digest, testType: "GENERATED_VALIDATOR_CONTRACT",
+          result, missing: Array.isArray(execution.missing) ? execution.missing : [],
+          executionBoundary: execution.executionBoundary,
+          factualVerification: "UNVERIFIED", independentVerification: "UNVERIFIED",
+          productionAuthorized: false, delivery: "BLOCKED",
+        } as const;
       }),
     }),
     approvals: router({
@@ -233,18 +342,16 @@ export const appRouter = router({
       request: protectedProcedure.input(z.object({
         problemId: z.string().min(1), jobId: z.string().min(1).nullable().default(null),
         artifactDigest: z.string().regex(/^[a-f0-9]{64}$/i).nullable().default(null),
-        approvalType: z.enum(["REQUIREMENTS_SUBMISSION", "ARTIFACT_GENERATION", "SANDBOX_EXECUTION", "EXTERNAL_INTEGRATION_TESTS", "CUSTOMER_DEMONSTRATION", "DELIVERY_APPROVAL"]),
+        approvalType: z.enum(["EXTERNAL_INTEGRATION_TESTS", "CUSTOMER_DEMONSTRATION", "DELIVERY_APPROVAL"]),
       })).mutation(async ({ ctx, input }) => {
         const tenantId = ctx.user.tenantId;
         if (!tenantId || !(await db.getCustomerProblem(input.problemId, tenantId))) throw new TRPCError({ code: "NOT_FOUND", message: "Problem not found." });
-        const needsJob = input.approvalType !== "REQUIREMENTS_SUBMISSION";
-        const needsArtifact = ["SANDBOX_EXECUTION", "EXTERNAL_INTEGRATION_TESTS", "CUSTOMER_DEMONSTRATION", "DELIVERY_APPROVAL"].includes(input.approvalType);
-        if ((needsJob && !input.jobId) || (needsArtifact && !input.artifactDigest)
-          || (input.approvalType === "REQUIREMENTS_SUBMISSION" && (input.jobId || input.artifactDigest))) {
+        const needsArtifact = ["EXTERNAL_INTEGRATION_TESTS", "CUSTOMER_DEMONSTRATION", "DELIVERY_APPROVAL"].includes(input.approvalType);
+        if (!input.jobId || (needsArtifact && !input.artifactDigest)) {
           throw new TRPCError({ code: "BAD_REQUEST", message: "Approval requires the exact operation scope; broad session approvals are not accepted." });
         }
-        if (input.jobId && !(await db.getSolutionJob(input.jobId, tenantId, input.problemId))) throw new TRPCError({ code: "NOT_FOUND", message: "Solution job not found." });
-        if (input.artifactDigest && (!input.jobId || !(await db.getSolutionArtifact(input.jobId, tenantId, input.artifactDigest)))) {
+        if (!(await db.getSolutionJob(input.jobId, tenantId, input.problemId))) throw new TRPCError({ code: "NOT_FOUND", message: "Solution job not found." });
+        if (input.artifactDigest && !(await db.getSolutionArtifact(input.jobId, tenantId, input.artifactDigest))) {
           throw new TRPCError({ code: "NOT_FOUND", message: "Artifact digest is not registered to this tenant job." });
         }
         const id = nanoid(12);
