@@ -12,10 +12,8 @@ export function useNeonAuthClient(): { client: AuthClient | null; error: string 
     let active = true;
     const sdkUrl = "https://esm.sh/@neon/auth@0.8.2?bundle";
 
-    // This page uses the Better Auth client methods directly; it does not use
-    // React auth hooks. Load only the vanilla SDK so a CDN React adapter and
-    // its peer-dependency/import-map resolution cannot prevent authentication
-    // from initializing.
+    // Use the vanilla Neon SDK. React hooks are not used by this page, so the
+    // optional React adapter must not be part of the authentication bootstrap.
     import(/* @vite-ignore */ sdkUrl)
       .then((sdk: any) => {
         const createAuthClient = sdk.createAuthClient ?? sdk.default?.createAuthClient;
@@ -23,22 +21,26 @@ export function useNeonAuthClient(): { client: AuthClient | null; error: string 
           throw new Error("Neon Auth SDK did not expose createAuthClient.");
         }
 
-        // createAuthClient returns the public Better Auth client directly.
         const next = createAuthClient(NEON_AUTH_URL);
+
+        // Email/password is the required sign-in path. Email OTP and other
+        // plugin namespaces are feature-detected by the page and must remain
+        // optional here; a missing optional plugin must never disable all login.
         const requiredMethods = [
           ["signIn.email", next?.signIn?.email],
           ["signUp.email", next?.signUp?.email],
           ["getSession", next?.getSession],
-          ["emailOtp.sendVerificationOtp", next?.emailOtp?.sendVerificationOtp],
-          ["signIn.emailOtp", next?.signIn?.emailOtp],
         ] as const;
-        const missing = requiredMethods.filter(([, method]) => typeof method !== "function").map(([name]) => name);
+        const missing = requiredMethods
+          .filter(([, method]) => typeof method !== "function")
+          .map(([name]) => name);
 
         if (missing.length > 0) {
           throw new Error(
-            `Neon Auth SDK loaded, but this client is missing: ${missing.join(", ")}. Verify the deployed SDK version and Neon Auth email settings.`,
+            `Neon Auth SDK loaded, but this client is missing required methods: ${missing.join(", ")}.`,
           );
         }
+
         if (active) setClient(next);
       })
       .catch((cause: unknown) => {
