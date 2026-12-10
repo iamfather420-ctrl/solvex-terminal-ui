@@ -1,16 +1,16 @@
-import { int, mysqlEnum, mysqlTable, text, timestamp, varchar } from "drizzle-orm/mysql-core";
+import { int, mysqlEnum, mysqlTable, text, timestamp, varchar, uniqueIndex } from "drizzle-orm/mysql-core";
 
 const id = (name: string) => varchar(name, { length: 24 }).primaryKey();
 const tenant = () => varchar("tenantId", { length: 128 }).notNull();
 const createdAt = () => timestamp("createdAt").defaultNow().notNull();
 
 export const customerProblems = mysqlTable("customer_problems", {
-  id: id("id"), tenantId: tenant(), requirements: text("requirements").notNull(),
+  id: id("id"), tenantId: tenant(), sourceSystem: varchar("sourceSystem", { length: 16 }), sourceProblemId: varchar("sourceProblemId", { length: 64 }), requirements: text("requirements").notNull(),
   constraints: text("constraints").notNull(), desiredOutcomes: text("desiredOutcomes").notNull(),
   confidentialityClassification: varchar("confidentialityClassification", { length: 40 }).notNull(),
   ownerId: int("ownerId").notNull(), status: varchar("status", { length: 40 }).default("REQUIREMENTS_CAPTURED").notNull(),
   createdAt: createdAt(), updatedAt: timestamp("updatedAt").defaultNow().onUpdateNow().notNull(),
-});
+}, table => ({ sourceIdentity: uniqueIndex("customer_problems_source_identity_uq").on(table.tenantId, table.sourceSystem, table.sourceProblemId) }));
 export const acceptanceCriteria = mysqlTable("acceptance_criteria", {
   id: id("id"), problemId: varchar("problemId", { length: 24 }).notNull(), tenantId: tenant(),
   criterionText: text("criterionText").notNull(), measurableTestMethod: text("measurableTestMethod").notNull(),
