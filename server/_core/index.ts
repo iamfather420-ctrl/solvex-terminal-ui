@@ -134,7 +134,7 @@ async function agentHandler(req: Request, res: Response) {
 
 const SOLVEX_AUTH_PATHS = new Set(["/api/login", "/api/callback", "/api/logout", "/api/auth/tenant-session"]);
 const SOLVEX_KINETIC_HOST = "solvex-kinetic-120-clone.onrender.com";
-const SOLVEX_PUBLIC_HOSTS = new Set(["uarefake.com", "www.uarefake.com", "uarefake.space", "www.uarefake.space"]);
+const SOLVEX_PUBLIC_HOSTS = new Set(["uarefake.space", "www.uarefake.space"]);
 
 /** Same-origin browser auth gateway. Kinetic remains authoritative for OIDC and tenant sessions. */
 async function proxySolvexAuth(req: Request, res: Response) {
@@ -183,6 +183,72 @@ async function proxySolvexAuth(req: Request, res: Response) {
   }
 }
 
+/** Same-origin enterprise API gateway for the Render-hosted .space terminal.
+ * Kinetic remains authoritative for tenant identity, persistence, and execution.
+ * Never return the upstream HTML fallback as if it were an API response.
+ */
+async function proxySolvexEnterprise(req: Request, res: Response) {
+  const incomingHost = (req.headers.host || "").split(",")[0].trim().toLowerCase();
+  if (!SOLVEX_PUBLIC_HOSTS.has(incomingHost)) {
+    return res.status(400).set("Cache-Control", "no-store").json({ state: "UNTRUSTED_PUBLIC_HOST" });
+  }
+  let base: URL;
+  try {
+    base = new URL(process.env.SOLVEX_KINETIC_URL || "https://solvex-kinetic-120-clone.onrender.com");
+  } catch {
+    return res.status(503).set("Cache-Control", "no-store").json({ state: "KINETIC_UPSTREAM_NOT_CONFIGURED" });
+  }
+  if (base.protocol !== "https:" || base.hostname.toLowerCase() !== SOLVEX_KINETIC_HOST || base.username || base.password || base.pathname !== "/" || base.search || base.hash) {
+    return res.status(503).set("Cache-Control", "no-store").json({ state: "KINETIC_UPSTREAM_NOT_CONFIGURED" });
+  }
+  const path = req.originalUrl.split("?")[0];
+  if (!path.startsWith("/api/enterprise/")) {
+    return res.status(404).set("Cache-Control", "no-store").json({ state: "ENTERPRISE_ROUTE_NOT_FOUND" });
+  }
+  const target = new URL(req.originalUrl, base);
+  const headers = new Headers({ accept: req.headers.accept || "application/json" });
+  for (const name of ["content-type", "cookie", "authorization", "origin", "user-agent", "x-request-id", "x-correlation-id"]) {
+    const value = req.headers[name];
+    if (typeof value === "string" && value) headers.set(name, value);
+  }
+  headers.set("x-forwarded-host", incomingHost);
+  headers.set("x-forwarded-proto", "https");
+  let body: BodyInit | undefined;
+  if (!["GET", "HEAD"].includes(req.method.toUpperCase()) && req.body !== undefined) {
+    body = typeof req.body === "string" ? req.body : JSON.stringify(req.body);
+  }
+  try {
+    const upstream = await fetch(target, {
+      method: req.method, headers, body, redirect: "manual", cache: "no-store",
+      signal: AbortSignal.timeout(70_000),
+    });
+    res.status(upstream.status);
+    for (const name of ["content-type", "cache-control", "pragma", "vary", "www-authenticate", "retry-after", "expires", "etag", "location"]) {
+      const value = upstream.headers.get(name);
+      if (value) res.setHeader(name, value);
+    }
+    const getSetCookie = (upstream.headers as Headers & { getSetCookie?: () => string[] }).getSetCookie;
+    const cookies = getSetCookie?.call(upstream.headers);
+    if (cookies?.length) res.setHeader("set-cookie", cookies);
+    else {
+      const combined = upstream.headers.get("set-cookie");
+      if (combined) res.setHeader("set-cookie", combined.split(/,(?=\\s*[A-Za-z0-9!#$%&'*+.^_|~-]+=)/));
+    }
+    if (!upstream.headers.has("cache-control")) res.setHeader("Cache-Control", "no-store");
+    res.setHeader("x-solvex-gateway", "enterprise-render");
+    if (req.method === "HEAD" || upstream.status === 204 || upstream.status === 304) return res.end();
+    return res.end(Buffer.from(await upstream.arrayBuffer()));
+  } catch (error) {
+    console.error("[SOLVEX-ENTERPRISE-GATEWAY] upstream request failed", {
+      method: req.method, path, error: error instanceof Error ? error.message : "unknown",
+    });
+    if (!res.headersSent) return res.status(502).set("Cache-Control", "no-store").json({
+      state: "ENTERPRISE_UPSTREAM_UNAVAILABLE",
+      message: "The SOLVEX enterprise service did not return a response. Retry shortly.",
+    });
+  }
+}
+
 export async function createApp(server: ReturnType<typeof createServer> = createServer()) {
   const app = express();
   app.use(express.json({ limit: "50mb" }));
@@ -191,6 +257,7 @@ export async function createApp(server: ReturnType<typeof createServer> = create
   // Browser OIDC endpoints stay same-origin on the Terminal UI host. Kinetic owns the
   // authorization-code flow, callback validation, cookies, and tenant-session authority.
   for (const path of SOLVEX_AUTH_PATHS) app.get(path, proxySolvexAuth);
+  app.use("/api/enterprise", proxySolvexEnterprise);
   app.get("/api/platform/config.js", (_req, res) => res.set("Cache-Control", "no-store").type("application/javascript").send(publicPlatformScript()));
   registerStorageProxy(app);
   app.get("/api/terminal/stream/:id", async (req, res) => {

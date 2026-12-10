@@ -23,7 +23,13 @@ type EvidenceView = { state?: string; required?: string[] };
 type SubmissionReceipt = { tenant_id: string; problem: Problem };
 
 async function readJson<T>(response: Response): Promise<T> {
-  return response.json() as Promise<T>;
+  const raw = await response.text();
+  try {
+    return (raw ? JSON.parse(raw) : {}) as T;
+  } catch {
+    const type = response.headers.get("content-type") || "unknown";
+    throw new Error(`Enterprise API returned HTML or invalid JSON (HTTP ${response.status}, ${type}). The .space gateway did not return an API receipt.`);
+  }
 }
 
 export function SolvexProblemIntake() {
@@ -176,14 +182,14 @@ export function SolvexProblemIntake() {
         }),
       });
       const payload = await readJson<{ state?: string; problem?: Problem; message?: string }>(response);
-      if (!response.ok || payload.state !== "PERSISTED_PENDING_REVIEW" || !payload.problem?.id || !session.tenant?.tenant_id) {
+      if (!response.ok || !["PERSISTED_PENDING_REVIEW", "PERSISTED_CUSTOMER_TRIAL_AVAILABLE"].includes(payload.state ?? "") || !payload.problem?.id || !session.tenant?.tenant_id) {
         throw new Error(payload.message || payload.state || `Problem submission was not confirmed (HTTP ${response.status}).`);
       }
       const receipt: SubmissionReceipt = { tenant_id: session.tenant.tenant_id, problem: payload.problem };
       window.sessionStorage.setItem("solvex:last-problem-receipt", JSON.stringify(receipt));
       setSubmissionReceipt(receipt);
       setNotice(
-        `Persisted under the verified tenant. Problem ID: ${payload.problem?.id ?? "confirmed"}. Awaiting authorized human review; no solution job was started.`,
+        `Persisted under the verified tenant. Problem ID: ${payload.problem?.id ?? "confirmed"}. Start the customer-controlled solution and bounded test below.`,
       );
       setTitle("");
       setIndustry("");

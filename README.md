@@ -1,21 +1,22 @@
 # UAREFAKE — SOLVEX Terminal
 
-The public terminal interface for the SOLVEX Infinite Space Solution Engine.
+The single customer-facing terminal for the SOLVEX Infinite Space Solution Engine.
 
-## Operating boundary
+## Customer workflow
 
-- Accepts real enterprise problems through tenant-authenticated intake.
-- Confirms the tenant session and enterprise persistence readiness before enabling submission.
-- Persists problem records for authorized human review.
-- Keeps authorization, solution generation, execution, independent verification, evidence, and release as separate stages.
-- Does not present an unconfigured shell runner, browser adapter, or external AI agent as an operational SOLVEX capability.
+- Customers sign in at `https://uarefake.space` and submit a real enterprise problem with its constraints.
+- The verified enterprise service persists each problem under the authenticated tenant.
+- The submitting tenant member can start a bounded pre-purchase candidate trial from the same page.
+- The terminal reads job and stage receipts from the enterprise service and displays the candidate test lifecycle.
+- Independent assessment, factual verification, delivery, payment, publication, and production release remain separate controls. A candidate test never grants those authorities.
 
-## Architecture
+## Runtime architecture
 
-- **Frontend:** React + Vite, deployed on Vercel at `uarefake.space`.
-- **Enterprise identity and API:** same-origin gateway to the existing Render Kinetic service.
-- **Engine execution:** remains on the separate Render Kinetic service; the Vercel frontend is not the execution engine.
-- **Domain boundary:** this repository serves `uarefake.space`. It does not configure or deploy `uarefake.com`.
+- **Customer interface:** React + Vite, served by the Render web service `solvex-terminal-ui` at `uarefake.space`.
+- **Same-origin API gateway:** Render terminal proxies `/api/auth/*` and `/api/enterprise/*` to the canonical Kinetic service.
+- **Identity and tenant authority:** Kinetic owns OIDC, verified membership, and session cookies.
+- **Persistence and engine execution:** Kinetic uses the enterprise Neon database and dispatches tenant-scoped jobs to the configured worker.
+- **Domain boundary:** `.space` is the customer entry point. The terminal does not require a separate local MySQL database for customer intake or proof workflow.
 
 ## Development
 
@@ -24,4 +25,4 @@ The public terminal interface for the SOLVEX Infinite Space Solution Engine.
 - `pnpm check` — TypeScript validation.
 - `pnpm test` — test suite.
 
-Problem submission is not solution execution. Any later stage must be backed by its own authorized API response and evidence.
+Problem submission is not solution execution. Each later stage must be backed by its own authorized enterprise API response and evidence receipt.
