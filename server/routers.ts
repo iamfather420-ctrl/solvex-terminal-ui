@@ -153,31 +153,18 @@ export const appRouter = router({
         if (criteria.length === 0 || criteria.some(item => item.status !== "AGREED" || !item.agreedByActorId)) {
           throw new TRPCError({ code: "PRECONDITION_FAILED", message: "A solution job requires customer-agreed, measurable acceptance criteria." });
         }
-        const approvals = await db.listProofOperationApprovals(tenantId, input.problemId);
-        const requirementsApproval = approvals.find(item =>
-          item.approvalType === "REQUIREMENTS_SUBMISSION" && item.status === "APPROVED"
-          && item.jobId === null && item.artifactDigest === null,
-        );
-        if (!requirementsApproval) {
-          throw new TRPCError({ code: "PRECONDITION_FAILED", message: "A tenant-scoped requirements-submission approval is required before creating a solution job." });
-        }
-        const consumedRequirementsApproval = await db.consumeProofOperationApproval({
-          id: requirementsApproval.id, tenantId, problemId: input.problemId, jobId: null,
-          artifactDigest: null, approvalType: "REQUIREMENTS_SUBMISSION",
-        });
-        if (!consumedRequirementsApproval) {
-          throw new TRPCError({ code: "PRECONDITION_FAILED", message: "Requirements approval was already consumed or is no longer active." });
-        }
+        // Authenticated tenant members may create a bounded pre-purchase candidate job.
+        // Customer agreement on measurable criteria is the explicit intake authorization.
         const id = nanoid(12);
         await db.createSolutionJob({
           id, tenantId, problemId: input.problemId, state: "ACCEPTANCE_CRITERIA_AGREED",
-          approvalReferences: JSON.stringify([requirementsApproval.id]),
+          approvalReferences: JSON.stringify([]),
         });
         await db.insertProofStageEvent({
           id: nanoid(12), tenantId, problemId: input.problemId, jobId: id,
           stage: "ACCEPTANCE_CRITERIA_AGREED", state: "PASS", actorId: ctx.user.id,
-          source: "CUSTOMER_AGREEMENT_AND_SCOPED_APPROVAL", linkedRecordId: requirementsApproval.id,
-          evidenceAvailable: 1, limitation: "Job created; artifact generation remains separately approval-gated.",
+          source: "CUSTOMER_SELF_SERVICE_ACCEPTANCE", linkedRecordId: id,
+          evidenceAvailable: 1, limitation: "Tenant-scoped candidate job created; production execution, independent verification, delivery, and payment remain blocked.",
         });
         return { jobId: id, state: "ACCEPTANCE_CRITERIA_AGREED" as const };
       }),
@@ -196,21 +183,7 @@ export const appRouter = router({
         if (!criteria.length || criteria.some(item => item.status !== "AGREED" || !item.agreedByActorId)) {
           throw new TRPCError({ code: "PRECONDITION_FAILED", message: "All acceptance criteria must be customer-agreed before generation." });
         }
-        const approvals = await db.listProofOperationApprovals(tenantId, input.problemId);
-        const generationApproval = approvals.find(item =>
-          item.approvalType === "ARTIFACT_GENERATION" && item.status === "APPROVED"
-          && item.jobId === input.jobId && item.artifactDigest === null,
-        );
-        if (!generationApproval) {
-          throw new TRPCError({ code: "PRECONDITION_FAILED", message: "A tenant/problem/job-scoped ARTIFACT_GENERATION approval is required." });
-        }
-        const consumedGenerationApproval = await db.consumeProofOperationApproval({
-          id: generationApproval.id, tenantId, problemId: input.problemId, jobId: input.jobId,
-          artifactDigest: null, approvalType: "ARTIFACT_GENERATION",
-        });
-        if (!consumedGenerationApproval) {
-          throw new TRPCError({ code: "PRECONDITION_FAILED", message: "Generation approval was already consumed or is no longer active." });
-        }
+        // Generation is a self-service pre-purchase operation after explicit criteria agreement.
         const parseList = (value: string, limit: number): string[] => {
           try {
             const parsed: unknown = JSON.parse(value);
@@ -290,7 +263,8 @@ export const appRouter = router({
         if (!row || typeof row.artifactSource !== "string") throw new TRPCError({ code: "NOT_FOUND", message: "Persisted artifact not found." });
         const actual = createHash("sha256").update(row.artifactSource, "utf8").digest("hex");
         if (actual !== row.sha256) throw new TRPCError({ code: "PRECONDITION_FAILED", message: "Persisted artifact content failed its SHA-256 integrity check." });
-        return { artifactId: row.artifactId, sha256: row.sha256, source: row.artifactSource, generationStatus: row.generationStatus, productionAuthorized: false as const };
+        // Generated source is never returned to the browser; execution retrieves it server-side.
+        return { artifactId: row.artifactId, sha256: row.sha256, sourceBytes: Buffer.byteLength(row.artifactSource, "utf8"), generationStatus: row.generationStatus, productionAuthorized: false as const };
       }),
     }),
     testRuns: router({
@@ -304,7 +278,8 @@ export const appRouter = router({
       executeValidator: protectedProcedure.input(z.object({
         problemId: z.string().min(1), jobId: z.string().min(1),
         artifactDigest: z.string().regex(/^[a-f0-9]{64}$/i),
-        record: z.record(z.string(), z.union([z.string().max(2000), z.number(), z.boolean(), z.null()])),
+        record: z.record(z.string().min(1).max(120), z.union([z.string().max(2000), z.number().finite(), z.boolean(), z.null()]))
+          .refine(value => Object.keys(value).length > 0 && Object.keys(value).length <= 40, "Test record must contain 1–40 bounded fields."),
       })).mutation(async ({ ctx, input }) => {
         const tenantId = ctx.user.tenantId;
         if (!tenantId || !(await db.getSolutionJob(input.jobId, tenantId, input.problemId))) {
@@ -315,21 +290,8 @@ export const appRouter = router({
         if (!artifactRow || typeof artifactRow.artifactSource !== "string") {
           throw new TRPCError({ code: "NOT_FOUND", message: "Digest-bound artifact content not found." });
         }
-        const approvalRows = await db.listProofOperationApprovals(tenantId, input.problemId);
-        const executionApproval = approvalRows.find(item =>
-          item.approvalType === "SANDBOX_EXECUTION" && item.status === "APPROVED"
-          && item.jobId === input.jobId && item.artifactDigest?.toLowerCase() === digest,
-        );
-        if (!executionApproval) {
-          throw new TRPCError({ code: "PRECONDITION_FAILED", message: "A tenant/problem/job/artifact-digest-scoped SANDBOX_EXECUTION approval is required." });
-        }
-        const consumedExecutionApproval = await db.consumeProofOperationApproval({
-          id: executionApproval.id, tenantId, problemId: input.problemId, jobId: input.jobId,
-          artifactDigest: digest, approvalType: "SANDBOX_EXECUTION",
-        });
-        if (!consumedExecutionApproval) {
-          throw new TRPCError({ code: "PRECONDITION_FAILED", message: "Execution approval was already consumed or is no longer active." });
-        }
+        // Exact-digest, tenant-scoped validator execution is available before purchase;
+        // it is not production execution or release authorization.
         const actualDigest = createHash("sha256").update(artifactRow.artifactSource, "utf8").digest("hex");
         if (actualDigest !== digest) throw new TRPCError({ code: "PRECONDITION_FAILED", message: "Persisted artifact content failed its SHA-256 integrity check; execution blocked." });
         const artifact: SolvexJitArtifact = {
@@ -380,18 +342,16 @@ export const appRouter = router({
       request: protectedProcedure.input(z.object({
         problemId: z.string().min(1), jobId: z.string().min(1).nullable().default(null),
         artifactDigest: z.string().regex(/^[a-f0-9]{64}$/i).nullable().default(null),
-        approvalType: z.enum(["REQUIREMENTS_SUBMISSION", "ARTIFACT_GENERATION", "SANDBOX_EXECUTION", "EXTERNAL_INTEGRATION_TESTS", "CUSTOMER_DEMONSTRATION", "DELIVERY_APPROVAL"]),
+        approvalType: z.enum(["EXTERNAL_INTEGRATION_TESTS", "CUSTOMER_DEMONSTRATION", "DELIVERY_APPROVAL"]),
       })).mutation(async ({ ctx, input }) => {
         const tenantId = ctx.user.tenantId;
         if (!tenantId || !(await db.getCustomerProblem(input.problemId, tenantId))) throw new TRPCError({ code: "NOT_FOUND", message: "Problem not found." });
-        const needsJob = input.approvalType !== "REQUIREMENTS_SUBMISSION";
-        const needsArtifact = ["SANDBOX_EXECUTION", "EXTERNAL_INTEGRATION_TESTS", "CUSTOMER_DEMONSTRATION", "DELIVERY_APPROVAL"].includes(input.approvalType);
-        if ((needsJob && !input.jobId) || (needsArtifact && !input.artifactDigest)
-          || (input.approvalType === "REQUIREMENTS_SUBMISSION" && (input.jobId || input.artifactDigest))) {
+        const needsArtifact = ["EXTERNAL_INTEGRATION_TESTS", "CUSTOMER_DEMONSTRATION", "DELIVERY_APPROVAL"].includes(input.approvalType);
+        if (!input.jobId || (needsArtifact && !input.artifactDigest)) {
           throw new TRPCError({ code: "BAD_REQUEST", message: "Approval requires the exact operation scope; broad session approvals are not accepted." });
         }
-        if (input.jobId && !(await db.getSolutionJob(input.jobId, tenantId, input.problemId))) throw new TRPCError({ code: "NOT_FOUND", message: "Solution job not found." });
-        if (input.artifactDigest && (!input.jobId || !(await db.getSolutionArtifact(input.jobId, tenantId, input.artifactDigest)))) {
+        if (!(await db.getSolutionJob(input.jobId, tenantId, input.problemId))) throw new TRPCError({ code: "NOT_FOUND", message: "Solution job not found." });
+        if (input.artifactDigest && !(await db.getSolutionArtifact(input.jobId, tenantId, input.artifactDigest))) {
           throw new TRPCError({ code: "NOT_FOUND", message: "Artifact digest is not registered to this tenant job." });
         }
         const id = nanoid(12);
