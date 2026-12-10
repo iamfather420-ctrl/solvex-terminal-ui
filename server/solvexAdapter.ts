@@ -79,6 +79,46 @@ export async function inspectSolvexReadiness() {
   return request("/readyz");
 }
 
+export interface EnterpriseCustomerProblem {
+  id: string;
+  title: string;
+  description: string;
+  industry: string;
+  constraints: string[];
+  status: string;
+  created_at: string;
+}
+
+export async function listEnterpriseCustomerProblems(tenantId: string): Promise<EnterpriseCustomerProblem[]> {
+  if (!/^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(tenantId)) {
+    throw new SolvexAdapterError("Verified tenant identity is invalid; customer problem handoff blocked.");
+  }
+  const body = await request("/api/enterprise/terminal/problems", {
+    method: "POST",
+    headers: { authorization: `Bearer ${executionToken()}` },
+    body: JSON.stringify({ tenant_id: tenantId }),
+  });
+  if (body.state !== "TENANT_SCOPED_TERMINAL_HANDOFF" || body.tenant_id !== tenantId || !Array.isArray(body.problems)) {
+    throw new SolvexAdapterError("Enterprise problem handoff failed tenant or response binding checks.");
+  }
+  return body.problems.map((item: unknown) => {
+    if (!item || typeof item !== "object" || Array.isArray(item)) throw new SolvexAdapterError("Enterprise problem handoff contained an invalid record.");
+    const row = item as Record<string, unknown>;
+    if (typeof row.id !== "string" || !/^[0-9a-f-]{36}$/i.test(row.id) ||
+        typeof row.title !== "string" || typeof row.description !== "string" ||
+        typeof row.industry !== "string" || !Array.isArray(row.constraints) ||
+        row.constraints.some(value => typeof value !== "string") ||
+        typeof row.status !== "string" || typeof row.created_at !== "string") {
+      throw new SolvexAdapterError("Enterprise problem handoff record failed schema validation.");
+    }
+    return {
+      id: row.id, title: row.title, description: row.description, industry: row.industry,
+      constraints: row.constraints as string[], status: row.status, created_at: row.created_at,
+    };
+  });
+}
+
+
 /** Generation/retrieval only. It does not authorize production or publish anything. */
 export async function retrieveSolvexJitArtifact(input: SolvexProblemInput): Promise<{
   artifact: SolvexJitArtifact;
