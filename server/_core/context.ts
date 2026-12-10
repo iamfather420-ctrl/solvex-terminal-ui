@@ -5,7 +5,7 @@ import { parse as parseCookieHeader } from "cookie";
 import type { User } from "../../drizzle/schema";
 import * as db from "../db";
 
-const AUTH_ORIGIN = (process.env.SOLVEX_AUTH_ORIGIN || "https://solvex-kinetic-120-clone.onrender.com").replace(/\\/+$/, "");
+const AUTH_ORIGIN = (process.env.SOLVEX_AUTH_ORIGIN || "https://solvex-kinetic-120-clone.onrender.com").replace(/\/+$/, "");
 
 /** Validate the host-local SOLVEX sid against the canonical tenant-session endpoint. */
 export async function authenticateSolvexRequest(req: Request): Promise<User | null> {
