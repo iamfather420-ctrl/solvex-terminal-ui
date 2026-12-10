@@ -168,7 +168,8 @@ export function NeonAuthPages() {
     if (!auth) { setError("Authentication service is still loading."); return; }
     setBusy(true); setError(""); setNotice("");
     try {
-      const result = await neonAuthClient.signIn.email({ email: email.trim(), password });
+      if (typeof auth.signIn?.email !== "function") throw new Error("Email sign-in is unavailable because the authentication client did not initialize correctly. Reload the page and try again.");
+      const result = await auth.signIn.email({ email: email.trim(), password });
       if (result.error) {
         const message = result.error.message || "Sign-in failed.";
         if (/verif|unverified/i.test(message)) {
@@ -205,6 +206,7 @@ export function NeonAuthPages() {
       return;
     }
     try {
+      if (typeof auth.signUp?.email !== "function") throw new Error("Account creation is unavailable because the authentication client did not initialize correctly.");
       const result = await auth.signUp.email({
         email: email.trim(),
         password,
@@ -281,6 +283,7 @@ export function NeonAuthPages() {
     event.preventDefault();
     if (!auth) { setError("Authentication service is still loading."); return; } setBusy(true); setError(""); setNotice("");
     try {
+      if (typeof auth.signIn?.emailOtp !== "function") throw new Error("Email-code sign-in is unavailable in the current authentication configuration.");
       const result = await auth.signIn.emailOtp({ email: email.trim(), otp: otp.trim() });
       if (result.error) {
         setError(result.error.message || "One-time-code sign-in failed.");
@@ -309,7 +312,7 @@ export function NeonAuthPages() {
         <p className="text-xs uppercase tracking-[0.22em] text-cyan-300">SolveX Paradox Box</p>
         <h1 className="mt-3 text-2xl font-semibold">{isConsent ? "Authorize SolveX API access" : mode === "sign-up" ? "Create your SolveX account" : "Sign in to SolveX"}</h1>
         <p className="mt-2 text-sm text-slate-400">
-          {isConsent ? "Review the application requesting access before continuing." : mode === "sign-up" ? "Create your SolveX login using your email address." : "Use one of the available sign-in methods below. SOLVEX will verify your business membership automatically before opening your workspace."}
+          {isConsent ? "Review the application requesting access before continuing." : mode === "sign-up" ? "Create your SolveX login using your email address." : "Sign in with your email and password. SOLVEX verifies your business membership before opening your workspace."}
         </p>
         {(error || sdkError) && <p role="alert" className="mt-5 rounded-lg border border-rose-800 bg-rose-950/40 p-3 text-sm text-rose-200">{error || sdkError}</p>}
         {notice && <p role="status" className="mt-5 rounded-lg border border-cyan-800 bg-cyan-950/40 p-3 text-sm text-cyan-200">{notice}</p>}
