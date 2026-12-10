@@ -10,11 +10,17 @@ export function useNeonAuthClient(): { client: AuthClient | null; error: string 
 
   useEffect(() => {
     let active = true;
-    const sdkUrl = "https://esm.sh/@neon/auth@0.8.0";
+    const sdkUrl = "https://esm.sh/@neon/auth@0.8.2?bundle";
     import(/* @vite-ignore */ sdkUrl)
       .then((sdk: any) => {
-        if (typeof sdk.createAuthClient !== "function") throw new Error("Neon Auth SDK did not expose createAuthClient.");
-        const next = sdk.createAuthClient(NEON_AUTH_URL);
+        const createAuthClient = sdk.createAuthClient ?? sdk.default?.createAuthClient;
+        if (typeof createAuthClient !== "function") throw new Error("Neon Auth SDK did not expose createAuthClient.");
+        const created = createAuthClient(NEON_AUTH_URL);
+        // Accommodate both the public API shape and wrapped adapter shape.
+        const next = created?.adapter ?? created;
+        if (typeof next?.signIn?.email !== "function" || typeof next?.signUp?.email !== "function" || typeof next?.getSession !== "function") {
+          throw new Error("Neon Auth loaded, but its email sign-in methods were unavailable. Reload the page; if this continues, the deployed SDK bundle is incompatible.");
+        }
         if (active) setClient(next);
       })
       .catch((cause: unknown) => {
