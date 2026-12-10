@@ -182,7 +182,7 @@ export function SolvexProblemIntake() {
         }),
       });
       const payload = await readJson<{ state?: string; problem?: Problem; message?: string }>(response);
-      if (!response.ok || payload.state !== "PERSISTED_PENDING_REVIEW" || !payload.problem?.id || !session.tenant?.tenant_id) {
+      if (!response.ok || !["PERSISTED_PENDING_REVIEW", "PERSISTED_CUSTOMER_TRIAL_AVAILABLE"].includes(payload.state ?? "") || !payload.problem?.id || !session.tenant?.tenant_id) {
         throw new Error(payload.message || payload.state || `Problem submission was not confirmed (HTTP ${response.status}).`);
       }
       const receipt: SubmissionReceipt = { tenant_id: session.tenant.tenant_id, problem: payload.problem };
