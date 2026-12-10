@@ -71,6 +71,12 @@ export function NeonAuthPages() {
   // Neon's shared Google OAuth credentials are development-only. Enable the
   // button only after a production Google OAuth client is configured in Neon.
   const googleSignInEnabled = import.meta.env.VITE_GOOGLE_OAUTH_ENABLED === "true";
+  // Neon Auth deployments may expose password auth without the optional
+  // Email OTP client methods. Never render or call OTP actions unless present.
+  const canSendVerificationOtp = typeof auth?.emailOtp?.sendVerificationOtp === "function";
+  const canVerifyEmailOtp = typeof auth?.signIn?.emailOtp === "function";
+  const canResetPasswordOtp = typeof auth?.forgetPassword?.emailOtp === "function" &&
+    typeof auth?.emailOtp?.resetPassword === "function";
 
   const ensureOrganization = async () => {
     const listResponse = await fetch(NEON_AUTH_URL + "/organization/list", { credentials: "include" });
@@ -173,9 +179,14 @@ export function NeonAuthPages() {
       if (result.error) {
         const message = result.error.message || "Sign-in failed.";
         if (/verif|unverified/i.test(message)) {
-          setNeedsVerification(true);
-          setError("");
-          setNotice("Your email needs verification. Send a one-time code, then enter it below.");
+          if (canSendVerificationOtp && canVerifyEmailOtp) {
+            setNeedsVerification(true);
+            setError("");
+            setNotice("Your email needs verification. Send a one-time code, then enter it below.");
+          } else {
+            setNeedsVerification(false);
+            setError("This account requires email verification, but email-code verification is not available in the current authentication client. Ask the SOLVEX administrator to enable Email OTP.");
+          }
         } else if (/not found|no user|invalid email or password|invalid credentials/i.test(message)) {
           setError("We couldn't sign in with those details. If you have not created a SolveX account yet, choose Create account below.");
         } else {
@@ -240,6 +251,9 @@ export function NeonAuthPages() {
     if (!auth) return;
     setBusy(true); setError(""); setNotice("");
     try {
+      if (typeof auth.emailOtp?.sendVerificationOtp !== "function") {
+        throw new Error("Email verification codes are not available in this authentication client. Use email and password, or ask the SOLVEX administrator to enable Email OTP.");
+      }
       const result = await auth.emailOtp.sendVerificationOtp({ email: email.trim(), type: "sign-in" });
       if (result.error) setError(result.error.message || "Could not send a verification code.");
       else { setNeedsVerification(true); setOtp(""); setNotice("A new one-time sign-in code has been sent. Use the newest code from your inbox."); }
@@ -251,6 +265,9 @@ export function NeonAuthPages() {
     if (!auth) return;
     setBusy(true); setError(""); setNotice("");
     try {
+      if (typeof auth.forgetPassword?.emailOtp !== "function") {
+        throw new Error("Password-reset codes are not available in this authentication client.");
+      }
       const result = await auth.forgetPassword.emailOtp({ email: email.trim() });
       if (result.error) setError(result.error.message || "Could not send a password-reset code.");
       else { setRecoveryMode(true); setOtp(""); setNotice("A password-reset code has been sent. Use the newest code from your inbox."); }
@@ -268,6 +285,9 @@ export function NeonAuthPages() {
       setError("The new passwords do not match."); setBusy(false); return;
     }
     try {
+      if (typeof auth.emailOtp?.resetPassword !== "function") {
+        throw new Error("Password reset by email code is not available in this authentication client.");
+      }
       const result = await auth.emailOtp.resetPassword({ email: email.trim(), otp: otp.trim(), password: newPassword });
       if (result.error) setError(result.error.message || "Password reset failed.");
       else {
@@ -392,12 +412,12 @@ export function NeonAuthPages() {
             {!recoveryMode && <button type="button" onClick={() => { setMode(mode === "sign-in" ? "sign-up" : "sign-in"); setError(""); setNotice(""); setNeedsVerification(false); }} disabled={busy} className="mt-4 w-full text-sm text-cyan-300 underline disabled:opacity-40">
               {mode === "sign-in" ? "Create a SolveX account" : "Already have an account? Sign in"}
             </button>}
-            {mode === "sign-in" && !recoveryMode && (
+            {mode === "sign-in" && !recoveryMode && canResetPasswordOtp && (
               <button type="button" onClick={sendPasswordResetCode} disabled={busy || !email.trim()} className="mt-3 w-full text-sm text-cyan-300 underline disabled:opacity-40">Forgot password? Send a reset code</button>
             )}
             {mode === "sign-in" && !recoveryMode && (
               <>
-                {needsVerification && (
+                {needsVerification && canVerifyEmailOtp && (
                   <form onSubmit={verifySignInCode} className="mt-5 space-y-3 border-t border-slate-800 pt-5">
                     <label className="block text-sm text-slate-300">Email sign-in code
                       <input inputMode="numeric" autoComplete="one-time-code" required value={otp} onChange={e=>setOtp(e.target.value)} className="mt-1 w-full rounded-lg border border-slate-700 bg-slate-950 p-3 text-white" />
@@ -405,7 +425,7 @@ export function NeonAuthPages() {
                     <button disabled={busy} className="w-full rounded-lg border border-cyan-700 px-4 py-3 font-semibold text-cyan-200 disabled:opacity-50">Sign in with code</button>
                   </form>
                 )}
-                <button type="button" onClick={sendVerification} disabled={busy || !email.trim()} className="mt-4 w-full text-sm text-cyan-300 underline disabled:opacity-40">Send or resend sign-in code</button>
+                {canSendVerificationOtp && <button type="button" onClick={sendVerification} disabled={busy || !email.trim()} className="mt-4 w-full text-sm text-cyan-300 underline disabled:opacity-40">Send or resend sign-in code</button>}
               </>
             )}
           </>
