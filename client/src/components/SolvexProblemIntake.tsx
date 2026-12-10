@@ -23,7 +23,13 @@ type EvidenceView = { state?: string; required?: string[] };
 type SubmissionReceipt = { tenant_id: string; problem: Problem };
 
 async function readJson<T>(response: Response): Promise<T> {
-  return response.json() as Promise<T>;
+  const raw = await response.text();
+  try {
+    return (raw ? JSON.parse(raw) : {}) as T;
+  } catch {
+    const type = response.headers.get("content-type") || "unknown";
+    throw new Error(`Enterprise API returned HTML or invalid JSON (HTTP ${response.status}, ${type}). The .space gateway did not return an API receipt.`);
+  }
 }
 
 export function SolvexProblemIntake() {
@@ -183,7 +189,7 @@ export function SolvexProblemIntake() {
       window.sessionStorage.setItem("solvex:last-problem-receipt", JSON.stringify(receipt));
       setSubmissionReceipt(receipt);
       setNotice(
-        `Persisted under the verified tenant. Problem ID: ${payload.problem?.id ?? "confirmed"}. Awaiting authorized human review; no solution job was started.`,
+        `Persisted under the verified tenant. Problem ID: ${payload.problem?.id ?? "confirmed"}. Start the customer-controlled solution and bounded test below.`,
       );
       setTitle("");
       setIndustry("");
