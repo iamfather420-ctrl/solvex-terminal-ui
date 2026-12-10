@@ -10,27 +10,43 @@ export function useNeonAuthClient(): { client: AuthClient | null; error: string 
 
   useEffect(() => {
     let active = true;
+    const sdkUrl = "https://esm.sh/@neon/auth@0.8.2?bundle";
+    const adapterUrl = "https://esm.sh/@neon/auth@0.8.2/react/adapters?bundle&external=react";
 
-    // This app uses the vanilla Better Auth method API (email sign-in,
-    // sign-up, and session checks), not React's useSession hook. Neon
-    // explicitly supports omitting the React adapter for this use case.
-    // Keep the SDK bundled separately and avoid a browser CDN import that
-    // leaves a bare "react" specifier unresolved.
-    import(/* @vite-ignore */ "https://esm.sh/@neon/auth@0.8.2?bundle")
-      .then((sdk: any) => {
+    // Use Neon's React adapter. The vanilla client loaded during the recent
+    // auth refactor omitted the React adapter that this terminal previously
+    // used. Restore the known React integration and keep React external so the
+    // app and adapter share the same React instance via the import map.
+    Promise.all([
+      import(/* @vite-ignore */ sdkUrl),
+      import(/* @vite-ignore */ adapterUrl),
+    ])
+      .then(([sdk, adapters]: [any, any]) => {
         const createAuthClient = sdk.createAuthClient ?? sdk.default?.createAuthClient;
+        const BetterAuthReactAdapter = adapters.BetterAuthReactAdapter ?? adapters.default?.BetterAuthReactAdapter;
         if (typeof createAuthClient !== "function") {
           throw new Error("Neon Auth SDK did not expose createAuthClient.");
         }
+        if (typeof BetterAuthReactAdapter !== "function") {
+          throw new Error("Neon Auth React adapter could not be loaded.");
+        }
 
-        const next = createAuthClient(NEON_AUTH_URL);
+        const created = createAuthClient(NEON_AUTH_URL, {
+          adapter: BetterAuthReactAdapter(),
+        });
+        const next = created?.adapter ?? created;
+
         if (
           typeof next?.signIn?.email !== "function" ||
           typeof next?.signUp?.email !== "function" ||
-          typeof next?.getSession !== "function"
+          typeof next?.getSession !== "function" ||
+          typeof next?.emailOtp?.sendVerificationOtp !== "function" ||
+          typeof next?.signIn?.emailOtp !== "function"
         ) {
-          const available = next && typeof next === "object" ? Object.keys(next).join(", ") : typeof next;
-          throw new Error(`Neon Auth initialized with an unexpected client shape (available: ${available || "none"}).`);
+          const available = next && typeof next === "object"
+            ? Object.keys(next).join(", ")
+            : typeof next;
+          throw new Error(`Neon Auth React client is missing required email/OTP methods (available: ${available || "none"}). Check the Neon Auth branch's Email OTP setting.`);
         }
         if (active) setClient(next);
       })
