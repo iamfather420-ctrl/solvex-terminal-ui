@@ -165,6 +165,66 @@ export const appRouter = router({
         return { jobId: id, state: "ACCEPTANCE_CRITERIA_AGREED" as const };
       }),
     }),
+    jit: router({
+      readSource: protectedProcedure.input(z.object({
+        problemId: z.string().regex(/^PRB-[a-f0-9]{24}$/),
+      })).query(async ({ ctx, input }) => {
+        const tenantId = ctx.user.tenantId;
+        if (!tenantId) throw new TRPCError({ code: "FORBIDDEN", message: "A verified tenant membership is required." });
+
+        const serviceToken = process.env.SOLVEX_KINETIC_SERVICE_TOKEN ?? "";
+        const origin = (process.env.SOLVEX_KINETIC_ORIGIN || process.env.SOLVEX_AUTH_ORIGIN || "https://solvex-kinetic-120-clone.onrender.com").replace(/\\/+$/, "");
+        if (!serviceToken) {
+          throw new TRPCError({ code: "PRECONDITION_FAILED", message: "The server-side Kinetic service credential is not configured; source retrieval remains blocked." });
+        }
+
+        let response: Response;
+        try {
+          response = await fetch(`${origin}/kinetic/jit/artifacts/${encodeURIComponent(input.problemId)}`, {
+            method: "GET",
+            headers: {
+              authorization: `Bearer ${serviceToken}`,
+              "x-solvex-tenant-id": tenantId,
+              accept: "application/json",
+            },
+            cache: "no-store",
+            signal: AbortSignal.timeout(10000),
+          });
+        } catch {
+          throw new TRPCError({ code: "SERVICE_UNAVAILABLE", message: "The Kinetic source-readback service is unavailable." });
+        }
+
+        if (response.status === 404) throw new TRPCError({ code: "NOT_FOUND", message: "JIT source was not found for this tenant." });
+        if (!response.ok) throw new TRPCError({ code: "PRECONDITION_FAILED", message: "Kinetic refused source retrieval; no artifact was returned." });
+
+        let payload: unknown;
+        try { payload = await response.json(); }
+        catch { throw new TRPCError({ code: "BAD_GATEWAY", message: "Kinetic returned an invalid source-readback response." }); }
+
+        const parsed = z.object({
+          contract: z.literal("SOLVEX_JIT_SOURCE_READBACK_V1"),
+          problemId: z.string(),
+          jobId: z.string(),
+          tenantId: z.string(),
+          artifactId: z.string(),
+          artifactKind: z.literal("JIT_VALIDATOR_SOURCE"),
+          contentType: z.literal("text/javascript"),
+          source: z.string().min(1).max(64 * 1024),
+          artifactSha256: z.string().regex(/^[a-f0-9]{64}$/),
+          sourceSha256: z.string().regex(/^[a-f0-9]{64}$/),
+          executionScope: z.literal("RESTRICTED_VALIDATOR_ONLY"),
+          factualVerification: z.literal("UNVERIFIED"),
+          independentVerification: z.literal("UNVERIFIED"),
+          productionAuthorized: z.literal(false),
+          delivery: z.literal("SANDBOX_REVIEW_ONLY"),
+          persistence: z.string(),
+        }).safeParse(payload);
+        if (!parsed.success || parsed.data.problemId !== input.problemId || parsed.data.tenantId !== tenantId) {
+          throw new TRPCError({ code: "BAD_GATEWAY", message: "Kinetic source response failed tenant, problem, or artifact-contract validation." });
+        }
+        return parsed.data;
+      }),
+    }),
     approvals: router({
       list: protectedProcedure.input(z.object({ problemId: z.string().min(1).optional() }).optional()).query(async ({ ctx, input }) => {
         if (!ctx.user.tenantId) throw new TRPCError({ code: "FORBIDDEN", message: "A verified tenant membership is required." });
