@@ -2,7 +2,6 @@ import "dotenv/config";
 import express, { type Request, type Response } from "express";
 import { createServer } from "http";
 import { createExpressMiddleware } from "@trpc/server/adapters/express";
-import { registerOAuthRoutes } from "./oauth";
 import { publicPlatformScript } from "./publicConfig";
 import { appRouter } from "../routers";
 import { createContext } from "./context";
@@ -160,7 +159,9 @@ export async function createApp(server: ReturnType<typeof createServer> = create
   });
   app.post("/api/mcp", mcpHandler);
   app.post("/api/agent/run", agentHandler);
-  registerOAuthRoutes(app);
+  // Legacy Manus OAuth implementation remains in the repository for compatibility,
+  // but is intentionally not mounted. Tenant authentication is validated against
+  // the canonical Full-Build SOLVEX OIDC session endpoint in context.ts.
   app.use("/api/trpc", createExpressMiddleware({ router: appRouter, createContext }));
   if (process.env.NODE_ENV === "development") {
     const { setupVite } = await import("./vite");
