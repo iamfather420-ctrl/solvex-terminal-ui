@@ -5,6 +5,8 @@ import { SolvexProblemIntake } from "@/components/SolvexProblemIntake";
 import { ProofStatusPanel } from "@/components/ProofStatusPanel";
 import { ProofWorkflowControls } from "@/components/ProofWorkflowControls";
 
+const NEON_AUTH_URL = "https://ep-mute-block-axvy7jjd.neonauth.c-4.us-east-2.aws.neon.tech/neondb/auth";
+
 type TenantSession = {
   user?: { email?: string };
   tenant?: { tenant_id?: string; user_id?: string; role?: string; email?: string };
@@ -37,6 +39,28 @@ export default function Home() {
   const [session, setSession] = useState<TenantSession | null>(null);
   const [sessionLoading, setSessionLoading] = useState(true);
   const [sessionError, setSessionError] = useState("");
+  const [signingOut, setSigningOut] = useState(false);
+
+  const signOutAndExit = async () => {
+    setSigningOut(true);
+    setSessionError("");
+    try {
+      // End the Neon identity session as well as the SOLVEX tenant session.
+      // The provider session is separate from the signed SOLVEX tenant claim.
+      const providerLogout = await fetch(`${NEON_AUTH_URL}/sign-out`, {
+        method: "POST",
+        credentials: "include",
+        cache: "no-store",
+      });
+      if (!providerLogout.ok) {
+        throw new Error(`Neon sign-out was not confirmed (HTTP ${providerLogout.status}).`);
+      }
+      window.location.assign("/api/logout");
+    } catch (error) {
+      setSigningOut(false);
+      setSessionError(error instanceof Error ? error.message : "Could not complete identity sign-out. Retry before leaving this workspace.");
+    }
+  };
 
   useEffect(() => {
     let active = true;
@@ -96,7 +120,7 @@ export default function Home() {
           {authenticated ? (
             <>
               <span className="uarefake-user" title={identity}>{identity}</span>
-              <a className="uarefake-header-button" href="/api/logout"><LogOut size={14} /> Sign out</a>
+              <button className="uarefake-header-button" type="button" onClick={() => void signOutAndExit()} disabled={signingOut}><LogOut size={14} /> {signingOut ? "Signing out…" : "Sign out"}</button>
             </>
           ) : (
             <button className="uarefake-header-button uarefake-header-primary" onClick={() => startLogin()}>
