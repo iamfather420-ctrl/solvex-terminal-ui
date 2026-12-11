@@ -24,7 +24,6 @@ type AuthExtension = {
     resetPassword(input: { email: string; otp: string; password: string }): Promise<{ error?: { message?: string } | null }>;
   };
   signIn: {
-    emailOtp(input: { email: string; otp: string }): Promise<{ data?: { redirect?: boolean } | null; error?: { message?: string } | null }>;
     social(input: { provider: "google"; callbackURL: string }): Promise<{ data?: unknown; error?: { message?: string } | null }>;
   };
   signUp: {
@@ -83,8 +82,7 @@ export function NeonAuthPages() {
   // Neon's shared Google OAuth credentials are development-only. Enable the
   // button only after a production Google OAuth client is configured in Neon.
   const googleSignInEnabled = import.meta.env.VITE_GOOGLE_OAUTH_ENABLED === "true";
-  // Neon Auth deployments may expose password auth without the optional
-  // Email OTP client methods. Never render or call OTP actions unless present.
+  // Email verification is required by the production Neon Auth configuration.
   const canSendVerificationOtp = typeof auth?.emailOtp?.sendVerificationOtp === "function";
   const canVerifyEmail = typeof auth?.emailOtp?.verifyEmail === "function";
   const canResetPasswordOtp = typeof auth?.forgetPassword?.emailOtp === "function" &&
@@ -310,7 +308,7 @@ export function NeonAuthPages() {
       } else {
         setNotice("Your email is verified. Sign in with your password to continue.");
       }
-    } catch (err) { setError(err instanceof Error ? err.message : "One-time-code sign-in failed."); }
+    } catch (err) { setError(err instanceof Error ? err.message : "Email verification failed."); }
     finally { setBusy(false); }
   };
 
