@@ -4,6 +4,7 @@ import { startLogin } from "@/const";
 import { SolvexProblemIntake } from "@/components/SolvexProblemIntake";
 import { ProofStatusPanel } from "@/components/ProofStatusPanel";
 import { ProofWorkflowControls } from "@/components/ProofWorkflowControls";
+import { SolvexReviewGate } from "@/components/SolvexReviewGate";
 
 type TenantSession = {
   user?: { email?: string };
@@ -151,6 +152,7 @@ export default function Home() {
         {sessionError && <p className="status-text status-blocked" role="alert">{sessionError}</p>}
         <SolvexProblemIntake />
         <ProofWorkflowControls authenticated={authenticated} />
+        <SolvexReviewGate authenticated={authenticated} role={session?.tenant?.role} />
         <ProofStatusPanel />
 
         <section className="terminal-lifecycle panel">

@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useState } from "react";
 import { AlertCircle, CheckCircle2, Circle, RefreshCw, ShieldAlert } from "lucide-react";
+import { authorizationLabel, evidenceReleaseLabel, problemScopedJobPath } from "@shared/solvexCoreBoundary";
 
 type Problem = {
   id: string;
@@ -80,19 +81,28 @@ export function ProofStatusPanel() {
       await Promise.all(nextProblems.filter(problem => problem.solution_job_id).map(async problem => {
         const jobId = problem.solution_job_id!;
         const [jobResponse, evidenceResponse] = await Promise.all([
-          fetch(`/api/enterprise/solution-jobs/${encodeURIComponent(jobId)}`, {
+          fetch(problemScopedJobPath(problem.id, jobId), {
             credentials: "include", cache: "no-store",
           }),
           fetch(`/api/enterprise/solution-jobs/${encodeURIComponent(jobId)}/customer-evidence`, {
             credentials: "include", cache: "no-store",
           }),
         ]);
-        nextJobs[problem.id] = jobResponse.ok
-          ? await jobResponse.json() as JobResponse
-          : { state: `JOB_READ_FAILED_HTTP_${jobResponse.status}` };
-        nextEvidence[problem.id] = await evidenceResponse.json().catch(() => ({
+        const jobBody = jobResponse.ok ? await jobResponse.json() as JobResponse & {
+          publication_authorized?: boolean;
+          delivery_authorized?: boolean;
+          production_deployment_authorized?: boolean;
+        } : { state: `JOB_READ_FAILED_HTTP_${jobResponse.status}` };
+        nextJobs[problem.id] = {
+          ...jobBody,
+          publication_authorization: authorizationLabel(jobBody.publication_authorized ?? jobBody.publication_authorization, "NOT_GRANTED"),
+        };
+        const evidenceBody = await evidenceResponse.json().catch(() => ({
           state: `EVIDENCE_READ_FAILED_HTTP_${evidenceResponse.status}`,
-        }));
+        })) as EvidenceResponse;
+        nextEvidence[problem.id] = { ...evidenceBody, state: evidenceReleaseLabel(evidenceBody.state) === "NOT_CONFIRMED" && evidenceBody.state
+          ? evidenceBody.state
+          : evidenceReleaseLabel(evidenceBody.state) };
       }));
 
       setProblems(nextProblems);
