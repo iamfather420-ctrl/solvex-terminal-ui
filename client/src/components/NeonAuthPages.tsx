@@ -89,6 +89,7 @@ export function NeonAuthPages() {
     typeof auth?.emailOtp?.resetPassword === "function";
 
   const ensureOrganization = async () => {
+    if (!auth) throw new Error("Authentication service is still loading.");
     if (typeof auth.organization?.list !== "function" || typeof auth.organization?.create !== "function") {
       throw new Error("The Neon Auth organization plugin is unavailable. Refresh the page or contact the SOLVEX administrator.");
     }
@@ -104,7 +105,7 @@ export function NeonAuthPages() {
       slug: slugBase + "-" + crypto.randomUUID().slice(0, 8),
       keepCurrentActiveOrganization: true,
     }));
-    if (!created.id) throw new Error("Neon Auth did not confirm the new organization identifier.");
+    if (!created?.id) throw new Error("Neon Auth did not confirm the new organization identifier.");
   };
 
   const continueSolveXAuthorization = async () => {
