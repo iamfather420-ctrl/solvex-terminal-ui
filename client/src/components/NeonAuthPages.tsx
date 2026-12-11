@@ -183,8 +183,7 @@ export function NeonAuthPages() {
     setBusy(true); setError(""); setNotice("");
     try {
       if (typeof auth.signIn?.email !== "function") throw new Error("Email sign-in is unavailable because the authentication client did not initialize correctly. Reload the page and try again.");
-      const result = unwrapAuthResult<any>(await auth.signIn.email({ email: email.trim(), password }));
-      if (result?.redirect) return;
+      unwrapAuthResult(await auth.signIn.email({ email: email.trim(), password }));
       // Organization membership is the canonical tenant boundary. First-time
       // accounts create one workspace; existing users must resolve to one.
       await continueSolveXAuthorization();
@@ -232,12 +231,12 @@ export function NeonAuthPages() {
       setNotice(verified
         ? "Your SolveX account has been created. Sign in with this email and password to continue."
         : "Your SolveX account has been created. Enter the email-verification code sent to your inbox, or resend it below.");
-      if (hasOAuthRequest && verified) {
-        const continued = await auth.oauth2.continue({ selected: true });
-        if (continued.error) setNotice("Your account was created. The authorization request expired; return to SolveX and start sign-in again.");
-      }
+      if (hasOAuthRequest && verified) await continueSolveXAuthorization();
     } catch (err) {
-      setError(err instanceof Error ? err.message : "Account creation failed.");
+      const message = err instanceof Error ? err.message : "Account creation failed.";
+      setError(/already exists|already registered|email.*taken/i.test(message)
+        ? "An account already exists for this email. Switch to Sign in instead."
+        : message);
     } finally { setBusy(false); }
   };
 
