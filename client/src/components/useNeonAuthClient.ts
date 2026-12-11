@@ -1,5 +1,6 @@
 import { useEffect, useState } from "react";
 import { createAuthClient } from "@neon/auth";
+import { BetterAuthVanillaAdapter } from "@neon/auth/vanilla/adapters";
 
 const NEON_AUTH_URL = "https://ep-mute-block-axvy7jjd.neonauth.c-4.us-east-2.aws.neon.tech/neondb/auth";
 
@@ -13,24 +14,16 @@ export function useNeonAuthClient(): { client: AuthClient | null; error: string 
     let active = true;
 
     try {
-      // Bundle the official Neon Auth SDK with the Vite application. Runtime
-      // CDN imports are intentionally avoided so browser network policy,
-      // CDN module shape, or transient CDN failures cannot break sign-in.
-      const next = createAuthClient(NEON_AUTH_URL) as AuthClient;
+      // Select the Better Auth API explicitly. The SOLVEX UI uses
+      // signIn.email() and signUp.email(); the Supabase adapter exposes a
+      // different API and must not be mixed with these calls.
+      const next = createAuthClient(NEON_AUTH_URL, {
+        adapter: BetterAuthVanillaAdapter(),
+      }) as AuthClient;
       const requiredMethods: Array<[string, unknown]> = [
         ["signIn.email", next?.signIn?.email],
-        ["signIn.social", next?.signIn?.social],
-        ["signUp", next?.signUp],
+        ["signUp.email", next?.signUp?.email],
         ["getSession", next?.getSession],
-        ["emailOtp.sendVerificationOtp", next?.emailOtp?.sendVerificationOtp],
-        ["emailOtp.verifyEmail", next?.emailOtp?.verifyEmail],
-        ["emailOtp.resetPassword", next?.emailOtp?.resetPassword],
-        ["forgetPassword.emailOtp", next?.forgetPassword?.emailOtp],
-        ["organization.list", next?.organization?.list],
-        ["organization.create", next?.organization?.create],
-        ["oauth2.continue", next?.oauth2?.continue],
-        ["oauth2.publicClient", next?.oauth2?.publicClient],
-        ["oauth2.consent", next?.oauth2?.consent],
       ];
       const missing = requiredMethods
         .filter(([, method]) => typeof method !== "function")
