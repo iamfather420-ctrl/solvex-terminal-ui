@@ -1,5 +1,6 @@
 import { useEffect, useState, type FormEvent } from "react";
 import { AlertTriangle, ArrowUpRight, LockKeyhole, RefreshCw, ShieldCheck } from "lucide-react";
+import { summarizeEnterpriseReadiness } from "@shared/solvexReadiness";
 
 type TenantSession = {
   user?: { email?: string };
@@ -36,7 +37,8 @@ export function SolvexProblemIntake() {
   const [session, setSession] = useState<TenantSession | null>(null);
   const [loading, setLoading] = useState(true);
   const [ready, setReady] = useState(false);
-  const [readinessDetail, setReadinessDetail] = useState("Checking tenant persistence…");
+  const [databaseConnected, setDatabaseConnected] = useState(false);
+  const [readinessDetail, setReadinessDetail] = useState("Checking tenant and enterprise readiness…");
   const [problems, setProblems] = useState<Problem[]>([]);
   const [submissionReceipt, setSubmissionReceipt] = useState<SubmissionReceipt | null>(null);
   const [jobs, setJobs] = useState<Record<string, JobView>>({});
@@ -64,7 +66,9 @@ export function SolvexProblemIntake() {
         setJobs({});
         setEvidence({});
         setReady(false);
+        setDatabaseConnected(false);
         setReadinessDetail("Sign in to verify tenant access.");
+        setEngineBoundary("Worker readiness is unavailable until a tenant session is verified.");
         return;
       }
       if (!response.ok) throw new Error(`Tenant session check failed (HTTP ${response.status}).`);
@@ -93,14 +97,12 @@ export function SolvexProblemIntake() {
         credentials: "include",
         cache: "no-store",
       });
-      const readyBody = await readJson<{ status?: string; detail?: string; message?: string }>(readyResponse);
-      const isReady = readyResponse.ok && readyBody.status === "ready";
-      setReady(isReady);
-      setReadinessDetail(
-        isReady
-          ? "Tenant-scoped persistence is ready."
-          : readyBody.detail || readyBody.message || `Persistence readiness is blocked (HTTP ${readyResponse.status}).`,
-      );
+      const readyBody = await readJson<unknown>(readyResponse);
+      const readiness = summarizeEnterpriseReadiness(readyBody, readyResponse.ok);
+      setReady(readiness.intakeReady);
+      setDatabaseConnected(readiness.databaseConnected);
+      setReadinessDetail(readiness.detail);
+      let nextEngineBoundary = readiness.engineDetail;
 
       const listResponse = await fetch("/api/enterprise/problems?limit=20", {
         credentials: "include",
@@ -123,10 +125,11 @@ export function SolvexProblemIntake() {
       if (sessionBoundary.ok) {
         const boundary = await readJson<{ capabilities?: { worker_dispatch?: string; solution_generation?: string } }>(sessionBoundary);
         const dispatch = boundary.capabilities?.worker_dispatch ?? "NOT_REPORTED";
-        setEngineBoundary(dispatch === "NOT_CONFIGURED" ? "BLOCKED: worker dispatch is not configured." : `Worker dispatch: ${dispatch}.`);
+        nextEngineBoundary += ` · Session capability report: worker_dispatch=${dispatch} (capability report only; not a worker health check).`;
       } else {
-        setEngineBoundary(`Engine session boundary was not confirmed (HTTP ${sessionBoundary.status}).`);
+        nextEngineBoundary += ` · Tenant capability boundary was not confirmed (HTTP ${sessionBoundary.status}).`;
       }
+      setEngineBoundary(nextEngineBoundary);
 
       const nextJobs: Record<string, JobView> = {};
       const nextEvidence: Record<string, EvidenceView> = {};
@@ -147,7 +150,8 @@ export function SolvexProblemIntake() {
       setEvidence(nextEvidence);
     } catch (cause) {
       setReady(false);
-      setReadinessDetail("Tenant or persistence verification could not be completed.");
+      setDatabaseConnected(false);
+      setReadinessDetail("Tenant or enterprise readiness verification could not be completed.");
       setError(cause instanceof Error ? cause.message : "Enterprise session check failed.");
     } finally {
       setLoading(false);
@@ -216,7 +220,7 @@ export function SolvexProblemIntake() {
         </div>
         <div style={{ display: "flex", alignItems: "center", gap: 10 }}>
           <span className={ready ? "status-text status-configured" : "status-text status-blocked"}>
-            {loading ? "CHECKING" : ready ? "PERSISTENCE READY" : "READINESS BLOCKED"}
+            {loading ? "CHECKING" : ready ? "INTAKE READY" : "READINESS BLOCKED"}
           </span>
           <button className="button button-small" type="button" onClick={() => void load()} disabled={loading || busy} aria-label="Refresh tenant and persistence status">
             <RefreshCw size={13} /> Refresh
@@ -243,13 +247,13 @@ export function SolvexProblemIntake() {
             <div><span>IDENTITY</span><strong>{session.tenant?.email ?? session.user?.email ?? "Verified"}</strong></div>
             <div><span>ROLE</span><strong>{role || "UNSPECIFIED"}</strong></div>
             <div><span>TENANT</span><strong><code>{session.tenant?.tenant_id}</code></strong></div>
-            <div><span>PERSISTENCE</span><strong className={ready ? "tenant-ready" : "tenant-blocked"}>{ready ? "READY" : "BLOCKED"}</strong></div>
+            <div><span>DATABASE</span><strong className={databaseConnected ? "tenant-ready" : "tenant-blocked"}>{databaseConnected ? "CONNECTED" : "NOT CONFIRMED"}</strong></div>
           </div>
         )}
 
         <div className="terminal-readiness-note" role="status">
           <span className={ready ? "terminal-readiness-indicator is-ready" : "terminal-readiness-indicator"} />
-          <p>{readinessDetail}</p>
+          <div><p>{readinessDetail}</p><p className="status-text">{engineBoundary}</p></div>
         </div>
 
         <div className="terminal-boundary-note" style={{ margin: "14px 0 16px" }}>
@@ -282,7 +286,7 @@ export function SolvexProblemIntake() {
 
         {session && !canSubmit && !loading && (
           <p className="status-text status-blocked" role="alert">
-            {ready ? "This tenant role is not authorized to submit problem records." : "Submission is disabled until enterprise persistence readiness is confirmed."}
+            {ready ? "This tenant role is not authorized to submit problem records." : "Submission is disabled until Full-Build confirms database and worker configuration readiness."}
           </p>
         )}
 
