@@ -218,11 +218,11 @@ export function NeonAuthPages() {
       return;
     }
     try {
-      if (typeof auth.signUp?.email !== "function") throw new Error("Account creation is unavailable because the authentication client did not initialize correctly.");
-      const result = unwrapAuthResult<any>(await auth.signUp.email({
+      if (typeof auth.signUp !== "function") throw new Error("Account creation is unavailable because the authentication client did not initialize correctly.");
+      const result = unwrapAuthResult<any>(await auth.signUp({
         email: email.trim(),
         password,
-        name: name.trim(),
+        options: { data: { name: name.trim() } },
       }));
       setMode("sign-in");
       setConfirmPassword("");
