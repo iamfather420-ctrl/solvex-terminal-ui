@@ -1,8 +1,6 @@
 import React, { useEffect, useMemo, useState } from "react";
 import { useNeonAuthClient } from "./useNeonAuthClient";
 
-const NEON_AUTH_URL = "https://ep-mute-block-axvy7jjd.neonauth.c-4.us-east-2.aws.neon.tech/neondb/auth";
-
 type OAuthClientInfo = {
   client_id?: string;
   client_name?: string;
@@ -73,7 +71,7 @@ export function NeonAuthPages() {
   // by itself must never authorize a pre-existing session to enter the workspace.
   const hasNeonOAuthContinuation = params.has("sig") && params.has("ba_param");
   const isAuthCallback = params.get("solvex_auth_callback") === "1" || hasNeonOAuthContinuation;
-  const forceInteractiveAuth = /(^|\\s)(login|create)(\\s|$)/i.test(params.get("prompt") ?? "");
+  const forceInteractiveAuth = /(^|\s)(login|create)(\s|$)/i.test(params.get("prompt") ?? "");
   // Neon's shared Google OAuth credentials are development-only. Enable the
   // button only after a production Google OAuth client is configured in Neon.
   const googleSignInEnabled = import.meta.env.VITE_GOOGLE_OAUTH_ENABLED === "true";
@@ -313,7 +311,7 @@ export function NeonAuthPages() {
     event.preventDefault();
     if (!auth) { setError("Authentication service is still loading."); return; } setBusy(true); setError(""); setNotice("");
     try {
-      if (typeof auth.signIn?.emailOtp !== "function") throw new Error("Email-code sign-in is unavailable in the current authentication configuration.");
+      if (typeof auth.emailOtp?.verifyEmail !== "function") throw new Error("Email verification is unavailable in the current authentication configuration.");
       const result = await auth.emailOtp.verifyEmail({ email: email.trim(), otp: otp.trim() });
       if (result.error) {
         setError(result.error.message || "Email verification failed.");
