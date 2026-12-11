@@ -10,44 +10,58 @@ export function useNeonAuthClient(): { client: AuthClient | null; error: string 
 
   useEffect(() => {
     let active = true;
-    const sdkUrl = "https://esm.sh/@neon/auth@0.8.2?bundle&external=none";
+    const sdkUrls = [
+      "https://esm.sh/@neon/auth@0.8.2?bundle&external=none",
+      "https://cdn.jsdelivr.net/npm/@neon/auth@0.8.2/+esm",
+    ];
 
     // Use the vanilla Neon SDK. React hooks are not used by this page, so the
     // optional React adapter must not be part of the authentication bootstrap.
-    import(/* @vite-ignore */ sdkUrl)
-      .then((sdk: any) => {
-        const createAuthClient = sdk.createAuthClient ?? sdk.default?.createAuthClient;
-        if (typeof createAuthClient !== "function") {
-          throw new Error("Neon Auth SDK did not expose createAuthClient.");
+    const load = async () => {
+      const failures: string[] = [];
+      for (const sdkUrl of sdkUrls) {
+        try {
+          const sdk: any = await import(/* @vite-ignore */ sdkUrl);
+          const createAuthClient = sdk.createAuthClient ?? sdk.default?.createAuthClient;
+          if (typeof createAuthClient !== "function") {
+            throw new Error("Neon Auth SDK did not expose createAuthClient.");
+          }
+
+          const next = createAuthClient(NEON_AUTH_URL);
+
+          // Email/password is the required sign-in path. Email OTP and other
+          // plugin namespaces are feature-detected by the page and must remain
+          // optional here; a missing optional plugin must never disable all login.
+          const requiredMethods = [
+            ["signIn.email", next?.signIn?.email],
+            ["signUp.email", next?.signUp?.email],
+            ["getSession", next?.getSession],
+          ] as const;
+          const missing = requiredMethods
+            .filter(([, method]) => typeof method !== "function")
+            .map(([name]) => name);
+
+          if (missing.length > 0) {
+            throw new Error(
+              `Neon Auth SDK loaded, but this client is missing required methods: ${missing.join(", ")}.`,
+            );
+          }
+
+          if (active) {
+            setClient(next);
+            setError("");
+          }
+          return;
+        } catch (cause: unknown) {
+          failures.push(cause instanceof Error ? cause.message : String(cause));
         }
+      }
+      throw new Error(`Neon Auth could not initialize from either supported CDN. ${failures.join(" | ")}`);
+    };
 
-        const next = createAuthClient(NEON_AUTH_URL);
-
-        // Email/password is the required sign-in path. Email OTP and other
-        // plugin namespaces are feature-detected by the page and must remain
-        // optional here; a missing optional plugin must never disable all login.
-        const requiredMethods = [
-          ["signIn.email", next?.signIn?.email],
-          ["signUp.email", next?.signUp?.email],
-          ["getSession", next?.getSession],
-        ] as const;
-        const missing = requiredMethods
-          .filter(([, method]) => typeof method !== "function")
-          .map(([name]) => name);
-
-        if (missing.length > 0) {
-          throw new Error(
-            `Neon Auth SDK loaded, but this client is missing required methods: ${missing.join(", ")}.`,
-          );
-        }
-
-        if (active) setClient(next);
-      })
-      .catch((cause: unknown) => {
-        if (active) {
-          setError(cause instanceof Error ? cause.message : "Secure authentication could not be loaded.");
-        }
-      });
+    void load().catch((cause: unknown) => {
+      if (active) setError(cause instanceof Error ? cause.message : "Secure authentication could not be loaded.");
+    });
 
     return () => {
       active = false;
