@@ -124,7 +124,7 @@ export function NeonAuthPages() {
     if (!auth) return () => { alive = false; };
     const resume = async () => {
       try {
-        const data = unwrapAuthResult<any>(await neonAuthClient.getSession());
+        const data = unwrapAuthResult<any>(await auth.getSession());
         if (data?.session?.user || data?.user) {
           try {
             // Both Google and email sign-in return through this same page.
@@ -304,7 +304,7 @@ export function NeonAuthPages() {
       unwrapAuthResult(await auth.emailOtp.verifyEmail({ email: email.trim(), otp: otp.trim() }));
       setNeedsVerification(false);
       setOtp("");
-      const session = unwrapAuthResult<any>(await neonAuthClient.getSession());
+      const session = unwrapAuthResult<any>(await auth.getSession());
       if (session?.session || session?.user) {
         await continueSolveXAuthorization();
       } else {
