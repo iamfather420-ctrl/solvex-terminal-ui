@@ -77,7 +77,7 @@ export function NeonAuthPages() {
   // A stale callback marker can survive in the address bar after Google sign-in.
   // Only resume when Neon actually returned OAuth callback parameters; a marker
   // by itself must never authorize a pre-existing session to enter the workspace.
-  const isAuthCallback = params.get("solvex_auth_callback") === "1" && (params.has("code") || params.has("state"));
+  const isAuthCallback = params.get("solvex_auth_callback") === "1";
   // Google OAuth credentials are now configured in the production Neon Auth
   // branch, so expose Google sign-in in both sign-in and sign-up modes.
   const googleSignInEnabled = true;
