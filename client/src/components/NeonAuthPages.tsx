@@ -71,7 +71,7 @@ export function NeonAuthPages() {
   // by itself must never authorize a pre-existing session to enter the workspace.
   const hasNeonOAuthContinuation = params.has("sig") && params.has("ba_param");
   const isAuthCallback = params.get("solvex_auth_callback") === "1" || hasNeonOAuthContinuation;
-  const forceInteractiveAuth = /(^|\s)(login|create)(\s|$)/i.test(params.get("prompt") ?? "");
+  const forceInteractiveAuth = !isAuthCallback && /(^|\s)(login|create)(\s|$)/i.test(params.get("prompt") ?? "");
   // Neon's shared Google OAuth credentials are development-only. Enable the
   // button only after a production Google OAuth client is configured in Neon.
   const googleSignInEnabled = import.meta.env.VITE_GOOGLE_OAUTH_ENABLED === "true";
@@ -238,7 +238,7 @@ export function NeonAuthPages() {
           setError(message);
         }
       } else {
-        const session = await auth.getSession();
+        const session = await auth.getSession().catch(() => ({ data: null }));
         setConfirmPassword("");
         setPassword("");
         setOtp("");
@@ -318,7 +318,7 @@ export function NeonAuthPages() {
       } else {
         setNeedsVerification(false);
         setOtp("");
-        const session = await auth.getSession();
+        const session = await auth.getSession().catch(() => ({ data: null }));
         if (session.data?.user) await continueSolveXAuthorization();
         else setNotice("Email verified. Sign in with your password to open your SOLVEX workspace.");
       }
