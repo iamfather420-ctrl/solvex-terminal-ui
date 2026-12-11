@@ -4,7 +4,10 @@ import { BetterAuthVanillaAdapter } from "@neon/auth/vanilla/adapters";
 
 const NEON_AUTH_URL = "https://ep-mute-block-axvy7jjd.neonauth.c-4.us-east-2.aws.neon.tech/neondb/auth";
 
-type AuthClient = ReturnType<typeof createAuthClient> & Record<string, any>;
+// The Neon adapter exposes plugin-extended Better Auth methods whose generated
+// SDK overloads conflict with the factory's inferred intersection type.
+// Runtime method checks below enforce the exact API required by this UI.
+type AuthClient = any;
 
 export function useNeonAuthClient(): { client: AuthClient | null; error: string } {
   const [client, setClient] = useState<AuthClient | null>(null);
