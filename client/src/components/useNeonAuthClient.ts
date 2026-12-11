@@ -34,6 +34,7 @@ export function useNeonAuthClient(): { client: AuthClient | null; error: string 
           // Fail initialization clearly if the SDK bundle is missing either API.
           const requiredMethods = [
             ["signIn.email", next?.signIn?.email],
+            ["signIn.emailOtp", next?.signIn?.emailOtp],
             ["signUp.email", next?.signUp?.email],
             ["getSession", next?.getSession],
             ["emailOtp.sendVerificationOtp", next?.emailOtp?.sendVerificationOtp],
