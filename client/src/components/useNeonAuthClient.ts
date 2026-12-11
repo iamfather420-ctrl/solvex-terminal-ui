@@ -29,13 +29,17 @@ export function useNeonAuthClient(): { client: AuthClient | null; error: string 
 
           const next = createAuthClient(NEON_AUTH_URL);
 
-          // Email/password is the required sign-in path. Email OTP and other
-          // plugin namespaces are feature-detected by the page and must remain
-          // optional here; a missing optional plugin must never disable all login.
+          // This terminal requires email verification and the organization
+          // plugin to establish a tenant before opening the protected workspace.
+          // Fail initialization clearly if the SDK bundle is missing either API.
           const requiredMethods = [
             ["signIn.email", next?.signIn?.email],
             ["signUp.email", next?.signUp?.email],
             ["getSession", next?.getSession],
+            ["emailOtp.sendVerificationOtp", next?.emailOtp?.sendVerificationOtp],
+            ["emailOtp.verifyEmail", next?.emailOtp?.verifyEmail],
+            ["organization.list", next?.organization?.list],
+            ["organization.create", next?.organization?.create],
           ] as const;
           const missing = requiredMethods
             .filter(([, method]) => typeof method !== "function")
