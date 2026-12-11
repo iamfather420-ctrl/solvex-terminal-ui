@@ -31,7 +31,7 @@ export const appRouter = router({
           redirect: "manual",
           signal: AbortSignal.timeout(8000),
         });
-        if (!response.ok && response.status !== 401) {
+        if (response.status >= 400 && response.status !== 401) {
           throw new TRPCError({ code: "PRECONDITION_FAILED", message: `Remote logout failed (HTTP ${response.status}); the local session cookie was retained.` });
         }
       }
