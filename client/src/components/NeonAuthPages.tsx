@@ -26,9 +26,11 @@ type AuthExtension = {
   signIn: {
     social(input: { provider: "google"; callbackURL: string }): Promise<{ data?: unknown; error?: { message?: string } | null }>;
   };
-  signUp: {
-    email(input: { email: string; password: string; name: string }): Promise<{ data?: { user?: { id: string; email: string }; token?: string | null } | null; error?: { message?: string } | null }>;
-  };
+  signUp(input: {
+    email: string;
+    password: string;
+    options: { data: { name: string } };
+  }): Promise<{ data?: { user?: { id: string; email: string; emailVerified?: boolean }; token?: string | null } | null; error?: { message?: string } | null }>;
   forgetPassword: {
     emailOtp(input: { email: string }): Promise<{ error?: { message?: string } | null }>;
   };
