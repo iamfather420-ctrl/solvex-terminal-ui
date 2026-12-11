@@ -193,7 +193,8 @@ export function NeonAuthPages() {
       if (/verif|unverified|email_not_verified/i.test(message)) {
         setNeedsVerification(true);
         setError("");
-        setNotice("Your email address must be verified before you can sign in. Enter the verification code sent to your inbox, or resend it below.");
+        setNotice("Your email address must be verified. Sending a fresh verification code…");
+        await sendVerification();
       } else if (/not found|no user|invalid email or password|invalid credentials/i.test(message)) {
         setError("We couldn't sign in with those details. If you have not created a SolveX account yet, choose Create account below.");
       } else {
@@ -231,7 +232,8 @@ export function NeonAuthPages() {
       setNeedsVerification(!verified);
       setNotice(verified
         ? "Your SolveX account has been created. Sign in with this email and password to continue."
-        : "Your SolveX account has been created. Enter the email-verification code sent to your inbox, or resend it below.");
+        : "Your SolveX account has been created. Starting email verification…");
+      if (!verified) await sendVerification();
       if (hasOAuthRequest && verified) await continueSolveXAuthorization();
     } catch (err) {
       const message = err instanceof Error ? err.message : "Account creation failed.";
@@ -241,7 +243,7 @@ export function NeonAuthPages() {
     } finally { setBusy(false); }
   };
 
-  const sendVerification = async () => {
+  async function sendVerification() {
     if (!auth) return;
     setBusy(true); setError(""); setNotice("");
     try {
@@ -254,7 +256,7 @@ export function NeonAuthPages() {
       setNotice("A new email-verification code has been sent. Use the newest code from your inbox.");
     } catch (err) { setError(err instanceof Error ? err.message : "Could not send a verification code."); }
     finally { setBusy(false); }
-  };
+  }
 
   const sendPasswordResetCode = async () => {
     if (!auth) return;
