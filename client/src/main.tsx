@@ -6,9 +6,11 @@ import { createRoot } from "react-dom/client";
 import superjson from "superjson";
 import App from "./App";
 import { startLogin } from "./const";
+import { shouldRestartOidc } from "./sessionRetention";
 import "./index.css";
 
 const queryClient = new QueryClient();
+let loginProbeInFlight: Promise<void> | null = null;
 
 const redirectToLoginIfUnauthorized = (error: unknown) => {
   if (!(error instanceof TRPCClientError)) return;
@@ -18,7 +20,16 @@ const redirectToLoginIfUnauthorized = (error: unknown) => {
 
   if (!isUnauthorized) return;
 
-  startLogin();
+  // A stale or unrelated tRPC error must not discard a valid Full-Build sid
+  // session. Confirm the authoritative same-origin tenant session first.
+  if (loginProbeInFlight) return;
+  loginProbeInFlight = shouldRestartOidc()
+    .then((restart) => {
+      if (restart) startLogin();
+    })
+    .finally(() => {
+      loginProbeInFlight = null;
+    });
 };
 
 queryClient.getQueryCache().subscribe(event => {
