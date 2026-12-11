@@ -1,0 +1,50 @@
+name: Configure Neon Google OAuth
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  configure-google-oauth:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Configure Google credentials in Neon Auth
+        shell: bash
+        env:
+          NEON_API_KEY: ${{ secrets.NEON_API_KEY }}
+          GOOGLE_CLIENT_SECRET: ${{ secrets.GOOGLE_CLIENT_SECRET }}
+        run: |
+          set -euo pipefail
+
+          if [[ -z "${NEON_API_KEY}" ]]; then
+            echo "::error::Missing repository Actions secret NEON_API_KEY."
+            exit 1
+          fi
+
+          if [[ -z "${GOOGLE_CLIENT_SECRET}" ]]; then
+            echo "::error::Missing repository Actions secret GOOGLE_CLIENT_SECRET."
+            exit 1
+          fi
+
+          payload="$(jq -n \
+            --arg client_id "1019987544941-42o54ggmj12p7t8o34un3p3imo5188ee.apps.googleusercontent.com" \
+            --arg client_secret "$GOOGLE_CLIENT_SECRET" \
+            '{client_id: $client_id, client_secret: $client_secret}')"
+
+          status="$(curl --silent --show-error \
+            --output /tmp/neon-response.json \
+            --write-out "%{http_code}" \
+            --request PATCH \
+            "https://console.neon.tech/api/v2/projects/plain-lake-48931656/branches/br-noisy-surf-axrdle48/auth/oauth_providers/google" \
+            --header "Authorization: Bearer $NEON_API_KEY" \
+            --header "Content-Type: application/json" \
+            --data "$payload")"
+
+          if [[ "$status" =~ ^2 ]]; then
+            echo "Neon Auth accepted the Google OAuth provider update (HTTP $status)."
+          else
+            echo "::error::Neon Auth update failed (HTTP $status). Response body suppressed to avoid exposing credentials."
+            exit 1
+          fi
