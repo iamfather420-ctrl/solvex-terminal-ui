@@ -16,9 +16,13 @@ type AuthExtension = {
     publicClient(input: { query: { client_id: string } }): Promise<{ data: OAuthClientInfo | null; error?: { message?: string } | null }>;
     consent(input: { accept: boolean }): Promise<{ error?: { message?: string } | null }>;
   };
+  organization: {
+    list(): Promise<unknown>;
+    create(input: { name: string; slug: string; keepCurrentActiveOrganization: boolean }): Promise<unknown>;
+  };
   emailOtp: {
-    sendVerificationOtp(input: { email: string; type: "sign-in" | "email-verification" }): Promise<{ error?: { message?: string } | null }>;
-    verifyEmail(input: { email: string; otp: string }): Promise<{ data?: unknown; error?: { message?: string } | null }>;
+    sendVerificationOtp(input: { email: string; type: "sign-in" | "email-verification" }): Promise<unknown>;
+    verifyEmail(input: { email: string; otp: string }): Promise<unknown>;
     resetPassword(input: { email: string; otp: string; password: string }): Promise<{ error?: { message?: string } | null }>;
   };
   signIn: {
@@ -32,6 +36,16 @@ type AuthExtension = {
     emailOtp(input: { email: string }): Promise<{ error?: { message?: string } | null }>;
   };
 };
+
+function unwrapAuthResult<T = any>(result: any): T {
+  if (result && typeof result === "object" && "error" in result && result.error) {
+    throw result.error;
+  }
+  if (result && typeof result === "object" && "data" in result) {
+    return result.data as T;
+  }
+  return result as T;
+}
 
 // These methods are part of Neon Auth's Managed OAuth and email-OTP plugins.
 // Load the SDK at runtime so the Render terminal does not need a second package
@@ -74,28 +88,26 @@ export function NeonAuthPages() {
   // Neon Auth deployments may expose password auth without the optional
   // Email OTP client methods. Never render or call OTP actions unless present.
   const canSendVerificationOtp = typeof auth?.emailOtp?.sendVerificationOtp === "function";
-  const canVerifyEmailOtp = typeof auth?.signIn?.emailOtp === "function";
+  const canVerifyEmail = typeof auth?.emailOtp?.verifyEmail === "function";
   const canResetPasswordOtp = typeof auth?.forgetPassword?.emailOtp === "function" &&
     typeof auth?.emailOtp?.resetPassword === "function";
 
   const ensureOrganization = async () => {
-    const listResponse = await fetch(NEON_AUTH_URL + "/organization/list", { credentials: "include" });
-    if (!listResponse.ok) throw new Error("Could not verify your SolveX organization membership.");
-    const organizations = await listResponse.json() as unknown;
+    if (typeof auth.organization?.list !== "function" || typeof auth.organization?.create !== "function") {
+      throw new Error("The Neon Auth organization plugin is unavailable. Refresh the page or contact the SOLVEX administrator.");
+    }
+    const organizations = unwrapAuthResult<unknown>(await auth.organization.list());
     if (!Array.isArray(organizations)) throw new Error("Neon Auth returned an invalid organization list.");
     if (organizations.length > 1) throw new Error("This MVP requires one active SolveX organization per login. Ask an organization administrator to resolve multiple memberships.");
     if (organizations.length === 1) return;
     const workspaceName = organizationName.trim();
     if (!workspaceName) throw new Error("Enter your business workspace name to finish setting up tenant access.");
     const slugBase = workspaceName.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-+|-+$/g, "").slice(0, 40) || "solvex-workspace";
-    const createResponse = await fetch(NEON_AUTH_URL + "/organization/create", {
-      method: "POST",
-      credentials: "include",
-      headers: { "content-type": "application/json" },
-      body: JSON.stringify({ name: workspaceName, slug: slugBase + "-" + crypto.randomUUID().slice(0, 8), keepCurrentActiveOrganization: true }),
-    });
-    if (!createResponse.ok) throw new Error((await createResponse.text()).slice(0, 300) || "Could not create your SolveX business workspace.");
-    const created = await createResponse.json() as { id?: string };
+    const created = unwrapAuthResult<{ id?: string }>(await auth.organization.create({
+      name: workspaceName,
+      slug: slugBase + "-" + crypto.randomUUID().slice(0, 8),
+      keepCurrentActiveOrganization: true,
+    }));
     if (!created.id) throw new Error("Neon Auth did not confirm the new organization identifier.");
   };
 
@@ -115,8 +127,8 @@ export function NeonAuthPages() {
     if (!auth) return () => { alive = false; };
     const resume = async () => {
       try {
-        const { data } = await neonAuthClient.getSession();
-        if (data?.user) {
+        const data = unwrapAuthResult<any>(await neonAuthClient.getSession());
+        if (data?.session?.user || data?.user) {
           try {
             // Both Google and email sign-in return through this same page.
             // Continue into the server-authoritative SOLVEX session even when
@@ -175,30 +187,22 @@ export function NeonAuthPages() {
     setBusy(true); setError(""); setNotice("");
     try {
       if (typeof auth.signIn?.email !== "function") throw new Error("Email sign-in is unavailable because the authentication client did not initialize correctly. Reload the page and try again.");
-      const result = await auth.signIn.email({ email: email.trim(), password });
-      if (result.error) {
-        const message = result.error.message || "Sign-in failed.";
-        if (/verif|unverified/i.test(message)) {
-          if (canSendVerificationOtp && canVerifyEmailOtp) {
-            setNeedsVerification(true);
-            setError("");
-            setNotice("Your email needs verification. Send a one-time code, then enter it below.");
-          } else {
-            setNeedsVerification(false);
-            setError("This account requires email verification, but email-code verification is not available in the current authentication client. Ask the SOLVEX administrator to enable Email OTP.");
-          }
-        } else if (/not found|no user|invalid email or password|invalid credentials/i.test(message)) {
-          setError("We couldn't sign in with those details. If you have not created a SolveX account yet, choose Create account below.");
-        } else {
-          setError(message);
-        }
-      } else if (!result.data?.redirect) {
-        // Organization membership is the canonical tenant boundary. First-time
-        // accounts create one workspace; existing users must resolve to one.
-        await continueSolveXAuthorization();
-      }
+      const result = unwrapAuthResult<any>(await auth.signIn.email({ email: email.trim(), password }));
+      if (result?.redirect) return;
+      // Organization membership is the canonical tenant boundary. First-time
+      // accounts create one workspace; existing users must resolve to one.
+      await continueSolveXAuthorization();
     } catch (err) {
-      setError(err instanceof Error ? err.message : "Sign-in failed.");
+      const message = err instanceof Error ? err.message : "Sign-in failed.";
+      if (/verif|unverified|email_not_verified/i.test(message)) {
+        setNeedsVerification(true);
+        setError("");
+        setNotice("Your email address must be verified before you can sign in. Enter the verification code sent to your inbox, or resend it below.");
+      } else if (/not found|no user|invalid email or password|invalid credentials/i.test(message)) {
+        setError("We couldn't sign in with those details. If you have not created a SolveX account yet, choose Create account below.");
+      } else {
+        setError(message);
+      }
     } finally { setBusy(false); }
   };
 
@@ -218,29 +222,23 @@ export function NeonAuthPages() {
     }
     try {
       if (typeof auth.signUp?.email !== "function") throw new Error("Account creation is unavailable because the authentication client did not initialize correctly.");
-      const result = await auth.signUp.email({
+      const result = unwrapAuthResult<any>(await auth.signUp.email({
         email: email.trim(),
         password,
         name: name.trim(),
-      });
-      if (result.error) {
-        const message = result.error.message || "Account creation failed.";
-        if (/already exists|already registered|email.*taken/i.test(message)) {
-          setError("An account already exists for this email. Switch to Sign in instead.");
-        } else {
-          setError(message);
-        }
-      } else {
-        setMode("sign-in");
-        setConfirmPassword("");
-        setPassword("");
-        setNeedsVerification(false);
-        setOtp("");
-        setNotice("Your SolveX account has been created. Sign in with this email and password to continue. If email verification is requested, send a one-time code below.");
-        if (hasOAuthRequest) {
-          const continued = await auth.oauth2.continue({ selected: true });
-          if (continued.error) setNotice("Your account was created. The authorization request expired; return to SolveX and start sign-in again.");
-        }
+      }));
+      setMode("sign-in");
+      setConfirmPassword("");
+      setPassword("");
+      setOtp("");
+      const verified = result?.user?.emailVerified === true;
+      setNeedsVerification(!verified);
+      setNotice(verified
+        ? "Your SolveX account has been created. Sign in with this email and password to continue."
+        : "Your SolveX account has been created. Enter the email-verification code sent to your inbox, or resend it below.");
+      if (hasOAuthRequest && verified) {
+        const continued = await auth.oauth2.continue({ selected: true });
+        if (continued.error) setNotice("Your account was created. The authorization request expired; return to SolveX and start sign-in again.");
       }
     } catch (err) {
       setError(err instanceof Error ? err.message : "Account creation failed.");
@@ -254,9 +252,10 @@ export function NeonAuthPages() {
       if (typeof auth.emailOtp?.sendVerificationOtp !== "function") {
         throw new Error("Email verification codes are not available in this authentication client. Use email and password, or ask the SOLVEX administrator to enable Email OTP.");
       }
-      const result = await auth.emailOtp.sendVerificationOtp({ email: email.trim(), type: "sign-in" });
-      if (result.error) setError(result.error.message || "Could not send a verification code.");
-      else { setNeedsVerification(true); setOtp(""); setNotice("A new one-time sign-in code has been sent. Use the newest code from your inbox."); }
+      unwrapAuthResult(await auth.emailOtp.sendVerificationOtp({ email: email.trim(), type: "email-verification" }));
+      setNeedsVerification(true);
+      setOtp("");
+      setNotice("A new email-verification code has been sent. Use the newest code from your inbox.");
     } catch (err) { setError(err instanceof Error ? err.message : "Could not send a verification code."); }
     finally { setBusy(false); }
   };
@@ -303,14 +302,15 @@ export function NeonAuthPages() {
     event.preventDefault();
     if (!auth) { setError("Authentication service is still loading."); return; } setBusy(true); setError(""); setNotice("");
     try {
-      if (typeof auth.signIn?.emailOtp !== "function") throw new Error("Email-code sign-in is unavailable in the current authentication configuration.");
-      const result = await auth.signIn.emailOtp({ email: email.trim(), otp: otp.trim() });
-      if (result.error) {
-        setError(result.error.message || "One-time-code sign-in failed.");
+      if (!canVerifyEmail) throw new Error("Email verification is unavailable in the current authentication configuration.");
+      unwrapAuthResult(await auth.emailOtp.verifyEmail({ email: email.trim(), otp: otp.trim() }));
+      setNeedsVerification(false);
+      setOtp("");
+      const session = unwrapAuthResult<any>(await neonAuthClient.getSession());
+      if (session?.session || session?.user) {
+        await continueSolveXAuthorization();
       } else {
-        setNeedsVerification(false);
-        setOtp("");
-        if (!result.data?.redirect) await continueSolveXAuthorization();
+        setNotice("Your email is verified. Sign in with your password to continue.");
       }
     } catch (err) { setError(err instanceof Error ? err.message : "One-time-code sign-in failed."); }
     finally { setBusy(false); }
@@ -417,15 +417,15 @@ export function NeonAuthPages() {
             )}
             {mode === "sign-in" && !recoveryMode && (
               <>
-                {needsVerification && canVerifyEmailOtp && (
+                {needsVerification && canVerifyEmail && (
                   <form onSubmit={verifySignInCode} className="mt-5 space-y-3 border-t border-slate-800 pt-5">
-                    <label className="block text-sm text-slate-300">Email sign-in code
+                    <label className="block text-sm text-slate-300">Email verification code
                       <input inputMode="numeric" autoComplete="one-time-code" required value={otp} onChange={e=>setOtp(e.target.value)} className="mt-1 w-full rounded-lg border border-slate-700 bg-slate-950 p-3 text-white" />
                     </label>
-                    <button disabled={busy} className="w-full rounded-lg border border-cyan-700 px-4 py-3 font-semibold text-cyan-200 disabled:opacity-50">Sign in with code</button>
+                    <button disabled={busy} className="w-full rounded-lg border border-cyan-700 px-4 py-3 font-semibold text-cyan-200 disabled:opacity-50">Verify email and continue</button>
                   </form>
                 )}
-                {canSendVerificationOtp && <button type="button" onClick={sendVerification} disabled={busy || !email.trim()} className="mt-4 w-full text-sm text-cyan-300 underline disabled:opacity-40">Send or resend sign-in code</button>}
+                {needsVerification && canSendVerificationOtp && <button type="button" onClick={sendVerification} disabled={busy || !email.trim()} className="mt-4 w-full text-sm text-cyan-300 underline disabled:opacity-40">Send or resend verification code</button>}
               </>
             )}
           </>
