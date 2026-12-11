@@ -92,7 +92,7 @@ export function NeonAuthPages() {
     const organizations = listed.data;
     if (!Array.isArray(organizations)) throw new Error("Neon Auth returned an invalid organization list.");
     if (organizations.length > 1) throw new Error("This account has multiple workspaces. Select or resolve the correct workspace before entering SOLVEX.");
-    let organization = organizations[0];
+    let organization: { id: string; name?: string } | undefined = organizations[0];
     if (!organization) {
       const workspaceName = organizationName.trim();
       if (!workspaceName) throw new Error("Enter your business workspace name to finish setting up tenant access.");
