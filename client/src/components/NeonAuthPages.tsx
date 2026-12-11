@@ -1,8 +1,6 @@
 import React, { useEffect, useMemo, useState } from "react";
 import { useNeonAuthClient } from "./useNeonAuthClient";
 
-const NEON_AUTH_URL = "https://ep-mute-block-axvy7jjd.neonauth.c-4.us-east-2.aws.neon.tech/neondb/auth";
-
 type OAuthClientInfo = {
   client_id?: string;
   client_name?: string;
