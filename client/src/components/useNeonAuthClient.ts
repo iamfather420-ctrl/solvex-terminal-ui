@@ -1,52 +1,38 @@
-import { useEffect, useState } from "react";
 import { createAuthClient } from "@neon/auth";
 
 const NEON_AUTH_URL = "https://ep-mute-block-axvy7jjd.neonauth.c-4.us-east-2.aws.neon.tech/neondb/auth";
 
-// Neon Auth defaults to its Better Auth vanilla API. Using the default client
-// keeps the complete Better Auth surface (including signIn.social) available.
 type AuthClient = any;
 
+// Match the working Full-Build integration: construct the Neon client once at
+// module load, rather than creating it after a component effect. This ensures
+// every auth page and callback uses the same Better Auth client instance.
+let client: AuthClient | null = null;
+let initializationError = "";
+
+try {
+  const candidate = createAuthClient(NEON_AUTH_URL) as AuthClient;
+  const missing: string[] = [];
+
+  if (typeof candidate?.signIn?.social !== "function") missing.push("signIn.social");
+  if (typeof candidate?.signIn?.email !== "function") missing.push("signIn.email");
+  if (typeof candidate?.signUp?.email !== "function") missing.push("signUp.email");
+  if (typeof candidate?.getSession !== "function") missing.push("getSession");
+
+  if (missing.length) {
+    throw new Error(
+      `Neon Auth client is missing required methods: ${missing.join(", ")}. Check the installed @neon/auth runtime and rebuild the terminal.`,
+    );
+  }
+
+  client = candidate;
+} catch (cause: unknown) {
+  initializationError = cause instanceof Error
+    ? cause.message
+    : "Secure authentication could not be initialized.";
+  console.error("[SOLVEX Neon Auth initialization]", cause);
+}
+
 export function useNeonAuthClient(): { client: AuthClient | null; error: string } {
-  const [client, setClient] = useState<AuthClient | null>(null);
-  const [error, setError] = useState("");
-
-  useEffect(() => {
-    let active = true;
-
-    try {
-      const next = createAuthClient(NEON_AUTH_URL) as AuthClient;
-      const requiredMethods: Array<[string, unknown]> = [
-        ["signIn.email", next?.signIn?.email],
-        ["signIn.social", next?.signIn?.social],
-        ["signUp.email", next?.signUp?.email],
-        ["getSession", next?.getSession],
-      ];
-      const missing = requiredMethods
-        .filter(([, method]) => typeof method !== "function")
-        .map(([name]) => name);
-
-      if (missing.length > 0) {
-        throw new Error(
-          `Neon Auth client is missing required methods: ${missing.join(", ")}. The Google sign-in client could not initialize.`,
-        );
-      }
-
-      if (active) {
-        setClient(next);
-        setError("");
-      }
-    } catch (cause: unknown) {
-      if (active) {
-        setClient(null);
-        setError(cause instanceof Error ? cause.message : "Secure authentication could not be initialized.");
-      }
-    }
-
-    return () => {
-      active = false;
-    };
-  }, []);
-
-  return { client, error };
+  return { client, error: initializationError };
 }
