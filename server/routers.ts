@@ -25,8 +25,15 @@ export const appRouter = router({
     logout: publicProcedure.mutation(async ({ ctx }) => {
       const sid = (ctx.req.headers.cookie ?? "").split(";").map(part => part.trim()).find(part => part.startsWith("sid="))?.slice(4);
       if (sid && /^[a-f0-9]{64}$/.test(sid)) {
-                const origin = (process.env.SOLVEX_AUTH_ORIGIN || "https://solvex-kinetic-120-clone.onrender.com").replace(/\/+$/, "");
-        try { await fetch(`${origin}/api/logout`, { headers: { authorization: `Bearer ${sid}` }, redirect: "manual", signal: AbortSignal.timeout(8000) }); } catch { /* clear local cookie even if remote logout is unavailable */ }
+        const origin = (process.env.SOLVEX_AUTH_ORIGIN || "https://solvex-kinetic-120-clone.onrender.com").replace(/\\/+$/, "");
+        const response = await fetch(`${origin}/api/logout`, {
+          headers: { authorization: `Bearer ${sid}` },
+          redirect: "manual",
+          signal: AbortSignal.timeout(8000),
+        });
+        if (!response.ok && response.status !== 401) {
+          throw new TRPCError({ code: "PRECONDITION_FAILED", message: `Remote logout failed (HTTP ${response.status}); the local session cookie was retained.` });
+        }
       }
       ctx.res.clearCookie("sid", { path: "/", secure: true, sameSite: "lax", maxAge: 0 });
       return { success: true } as const;
