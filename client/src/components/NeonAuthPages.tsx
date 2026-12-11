@@ -26,11 +26,9 @@ type AuthExtension = {
   signIn: {
     social(input: { provider: "google"; callbackURL: string }): Promise<{ data?: unknown; error?: { message?: string } | null }>;
   };
-  signUp(input: {
-    email: string;
-    password: string;
-    options: { data: { name: string } };
-  }): Promise<{ data?: { user?: { id: string; email: string; emailVerified?: boolean }; token?: string | null } | null; error?: { message?: string } | null }>;
+  signUp: {
+    email(input: { email: string; password: string; name: string }): Promise<{ data?: { user?: { id: string; email: string; emailVerified?: boolean }; token?: string | null } | null; error?: { message?: string } | null }>;
+  };
   forgetPassword: {
     emailOtp(input: { email: string }): Promise<{ error?: { message?: string } | null }>;
   };
@@ -46,9 +44,8 @@ function unwrapAuthResult<T = any>(result: any): T {
   return result as T;
 }
 
-// These methods are part of Neon Auth's Managed OAuth and email-OTP plugins.
-// Load the SDK at runtime so the Render terminal does not need a second package
-// dependency or a separate .com-hosted authentication application.
+// Managed OAuth and email-OTP methods are exposed by Neon Auth plugins.
+
 export function NeonAuthPages() {
   const { client: neonAuthClient, error: sdkError } = useNeonAuthClient();
   const auth = neonAuthClient as (AuthExtension & {
@@ -220,11 +217,11 @@ export function NeonAuthPages() {
       return;
     }
     try {
-      if (typeof auth.signUp !== "function") throw new Error("Account creation is unavailable because the authentication client did not initialize correctly.");
-      const result = unwrapAuthResult<any>(await auth.signUp({
+      if (typeof auth.signUp?.email !== "function") throw new Error("Account creation is unavailable because the Neon Better Auth sign-up method is missing.");
+      const result = unwrapAuthResult<any>(await auth.signUp.email({
         email: email.trim(),
         password,
-        options: { data: { name: name.trim() } },
+        name: name.trim(),
       }));
       setMode("sign-in");
       setConfirmPassword("");
