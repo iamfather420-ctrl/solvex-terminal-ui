@@ -134,7 +134,24 @@ async function agentHandler(req: Request, res: Response) {
 
 const SOLVEX_AUTH_PATHS = new Set(["/api/login", "/api/callback", "/api/logout", "/api/auth/tenant-session"]);
 const SOLVEX_KINETIC_HOST = "solvex-kinetic-120-clone.onrender.com";
-const SOLVEX_PUBLIC_HOSTS = new Set(["uarefake.space", "www.uarefake.space"]);
+const SOLVEX_PUBLIC_HOSTS = new Set(["uarefake.space", "www.uarefake.space", "uarefake.com", "www.uarefake.com"]);
+const NEON_AUTH_HOST_SUFFIX = ".neonauth.c-4.us-east-2.aws.neon.tech";
+
+/** Keep browser redirects on SOLVEX's public hosts or the configured Neon Auth provider.
+ * Render is an upstream transport only; its hostname must never reach the browser.
+ */
+function browserFacingAuthLocation(value: string): string | null {
+  if (value.startsWith("/") && !value.startsWith("//")) return value;
+  let url: URL;
+  try { url = new URL(value); } catch { return null; }
+  if (url.protocol !== "https:" || url.username || url.password) return null;
+  const host = url.hostname.toLowerCase();
+  const path = `${url.pathname}${url.search}`;
+  if (!path.startsWith("/") || path.startsWith("//")) return null;
+  if (host === SOLVEX_KINETIC_HOST || SOLVEX_PUBLIC_HOSTS.has(host)) return path;
+  if (host.endsWith(NEON_AUTH_HOST_SUFFIX) && host !== NEON_AUTH_HOST_SUFFIX.slice(1)) return url.toString();
+  return null;
+}
 
 /** Same-origin browser auth gateway. Kinetic remains authoritative for OIDC and tenant sessions. */
 async function proxySolvexAuth(req: Request, res: Response) {
@@ -163,7 +180,15 @@ async function proxySolvexAuth(req: Request, res: Response) {
   try {
     const upstream = await fetch(target, { method: req.method, headers, redirect: "manual", cache: "no-store", signal: AbortSignal.timeout(65000) });
     res.status(upstream.status);
-    for (const name of ["content-type", "cache-control", "pragma", "vary", "www-authenticate", "retry-after", "expires", "etag", "location"]) {
+    const location = upstream.headers.get("location");
+    if (location) {
+      const safeLocation = browserFacingAuthLocation(location);
+      if (!safeLocation) {
+        return res.status(502).set("Cache-Control", "no-store").json({ state: "UNTRUSTED_AUTH_REDIRECT" });
+      }
+      res.setHeader("location", safeLocation);
+    }
+    for (const name of ["content-type", "cache-control", "pragma", "vary", "www-authenticate", "retry-after", "expires", "etag"]) {
       const value = upstream.headers.get(name);
       if (value) res.setHeader(name, value);
     }
