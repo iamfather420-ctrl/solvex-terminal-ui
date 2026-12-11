@@ -159,9 +159,15 @@ export function NeonAuthPages() {
   }, [isConsent, params, hasOAuthRequest, auth]);
 
   const signInWithGoogle = async () => {
-    if (!auth) return;
+    if (!auth) {
+      setError(sdkError || "Neon Auth is not initialized. Reload the page and try again.");
+      return;
+    }
     setBusy(true); setError(""); setNotice("");
     try {
+      if (typeof auth.signIn?.social !== "function") {
+        throw new Error("Google sign-in is unavailable in the loaded Neon Auth client. The page needs a fresh deployment; no Google credentials need to be changed.");
+      }
       const callback = new URL(window.location.href);
       if (organizationName.trim()) callback.searchParams.set("solvex_workspace", organizationName.trim());
       callback.searchParams.set("solvex_auth_callback", "1");
