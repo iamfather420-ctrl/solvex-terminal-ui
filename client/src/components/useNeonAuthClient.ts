@@ -20,7 +20,7 @@ export function useNeonAuthClient(): { client: AuthClient | null; error: string 
       const requiredMethods: Array<[string, unknown]> = [
         ["signIn.email", next?.signIn?.email],
         ["signIn.social", next?.signIn?.social],
-        ["signUp.email", next?.signUp?.email],
+        ["signUp", next?.signUp],
         ["getSession", next?.getSession],
         ["emailOtp.sendVerificationOtp", next?.emailOtp?.sendVerificationOtp],
         ["emailOtp.verifyEmail", next?.emailOtp?.verifyEmail],
