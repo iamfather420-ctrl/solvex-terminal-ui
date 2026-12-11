@@ -78,9 +78,9 @@ export function NeonAuthPages() {
   // Only resume when Neon actually returned OAuth callback parameters; a marker
   // by itself must never authorize a pre-existing session to enter the workspace.
   const isAuthCallback = params.get("solvex_auth_callback") === "1" && (params.has("code") || params.has("state"));
-  // Neon's shared Google OAuth credentials are development-only. Enable the
-  // button only after a production Google OAuth client is configured in Neon.
-  const googleSignInEnabled = import.meta.env.VITE_GOOGLE_OAUTH_ENABLED === "true";
+  // Google OAuth credentials are now configured in the production Neon Auth
+  // branch, so expose Google sign-in in both sign-in and sign-up modes.
+  const googleSignInEnabled = true;
   // Email verification is required by the production Neon Auth configuration.
   const canSendVerificationOtp = typeof auth?.emailOtp?.sendVerificationOtp === "function";
   const canVerifyEmail = typeof auth?.emailOtp?.verifyEmail === "function";
