@@ -3,7 +3,7 @@ import { createAuthClient } from "@neon/auth";
 
 const NEON_AUTH_URL = "https://ep-mute-block-axvy7jjd.neonauth.c-4.us-east-2.aws.neon.tech/neondb/auth";
 
-type AuthClient = ReturnType<typeof createAuthClient>;
+type AuthClient = ReturnType<typeof createAuthClient> & Record<string, any>;
 
 export function useNeonAuthClient(): { client: AuthClient | null; error: string } {
   const [client, setClient] = useState<AuthClient | null>(null);
@@ -16,7 +16,7 @@ export function useNeonAuthClient(): { client: AuthClient | null; error: string 
       // Bundle the official Neon Auth SDK with the Vite application. Runtime
       // CDN imports are intentionally avoided so browser network policy,
       // CDN module shape, or transient CDN failures cannot break sign-in.
-      const next = createAuthClient(NEON_AUTH_URL);
+      const next = createAuthClient(NEON_AUTH_URL) as AuthClient;
       const requiredMethods: Array<[string, unknown]> = [
         ["signIn.email", next?.signIn?.email],
         ["signIn.social", next?.signIn?.social],
