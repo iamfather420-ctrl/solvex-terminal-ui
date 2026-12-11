@@ -26,9 +26,11 @@ type AuthExtension = {
   signIn: {
     social(input: { provider: "google"; callbackURL: string }): Promise<{ data?: unknown; error?: { message?: string } | null }>;
   };
-  signUp: {
-    email(input: { email: string; password: string; name: string }): Promise<{ data?: { user?: { id: string; email: string }; token?: string | null } | null; error?: { message?: string } | null }>;
-  };
+  signUp(input: {
+    email: string;
+    password: string;
+    options: { data: { name: string } };
+  }): Promise<{ data?: { user?: { id: string; email: string; emailVerified?: boolean }; token?: string | null } | null; error?: { message?: string } | null }>;
   forgetPassword: {
     emailOtp(input: { email: string }): Promise<{ error?: { message?: string } | null }>;
   };
@@ -124,7 +126,7 @@ export function NeonAuthPages() {
     if (!auth) return () => { alive = false; };
     const resume = async () => {
       try {
-        const data = unwrapAuthResult<any>(await neonAuthClient.getSession());
+        const data = unwrapAuthResult<any>(await auth.getSession());
         if (data?.session?.user || data?.user) {
           try {
             // Both Google and email sign-in return through this same page.
@@ -218,11 +220,11 @@ export function NeonAuthPages() {
       return;
     }
     try {
-      if (typeof auth.signUp?.email !== "function") throw new Error("Account creation is unavailable because the authentication client did not initialize correctly.");
-      const result = unwrapAuthResult<any>(await auth.signUp.email({
+      if (typeof auth.signUp !== "function") throw new Error("Account creation is unavailable because the authentication client did not initialize correctly.");
+      const result = unwrapAuthResult<any>(await auth.signUp({
         email: email.trim(),
         password,
-        name: name.trim(),
+        options: { data: { name: name.trim() } },
       }));
       setMode("sign-in");
       setConfirmPassword("");
@@ -304,7 +306,7 @@ export function NeonAuthPages() {
       unwrapAuthResult(await auth.emailOtp.verifyEmail({ email: email.trim(), otp: otp.trim() }));
       setNeedsVerification(false);
       setOtp("");
-      const session = unwrapAuthResult<any>(await neonAuthClient.getSession());
+      const session = unwrapAuthResult<any>(await auth.getSession());
       if (session?.session || session?.user) {
         await continueSolveXAuthorization();
       } else {
