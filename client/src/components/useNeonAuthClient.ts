@@ -36,6 +36,10 @@ export function useNeonAuthClient(): { client: AuthClient | null; error: string 
             ["signIn.email", next?.signIn?.email],
             ["signUp.email", next?.signUp?.email],
             ["getSession", next?.getSession],
+            ["emailOtp.sendVerificationOtp", next?.emailOtp?.sendVerificationOtp],
+            ["emailOtp.verifyEmail", next?.emailOtp?.verifyEmail],
+            ["organization.list", next?.organization?.list],
+            ["organization.create", next?.organization?.create],
           ] as const;
           const missing = requiredMethods
             .filter(([, method]) => typeof method !== "function")
