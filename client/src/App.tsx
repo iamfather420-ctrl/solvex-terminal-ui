@@ -5,10 +5,11 @@ import { Route, Switch } from "wouter";
 import ErrorBoundary from "./components/ErrorBoundary";
 import { ThemeProvider } from "./contexts/ThemeContext";
 import Home from "./pages/Home";
+import GuestPreview from "./pages/GuestPreview";
 import { NeonAuthPages } from "./components/NeonAuthPages";
 
 function Router() {
-  return <Switch><Route path="/" component={Home} /><Route path="/auth/sign-in" component={NeonAuthPages} /><Route path="/auth/consent" component={NeonAuthPages} /><Route path="/404" component={NotFound} /><Route component={NotFound} /></Switch>;
+  return <Switch><Route path="/" component={Home} /><Route path="/guest-preview" component={GuestPreview} /><Route path="/auth/sign-in" component={NeonAuthPages} /><Route path="/auth/consent" component={NeonAuthPages} /><Route path="/404" component={NotFound} /><Route component={NotFound} /></Switch>;
 }
 
 export default function App() {
