@@ -171,3 +171,43 @@ button:disabled { cursor: not-allowed; opacity: .48; }
 .admin-inquiry-actions { justify-content: flex-start; flex-wrap: wrap; }.admin-inquiry-actions select { color: var(--text); background: var(--surface-2); border: 1px solid var(--line-strong); border-radius: 6px; padding: 7px 10px; font: 10px "IBM Plex Mono"; }
 .admin-notification-history { margin-top: 16px; border-top: 1px solid var(--line); padding-top: 12px; color: var(--muted); font-size: 11px; }.admin-notification-history summary { cursor: pointer; color: var(--blue); }.admin-notification-history ul { display: grid; gap: 8px; list-style: none; margin: 12px 0 0; padding: 0; }.admin-notification-history li { display: flex; justify-content: space-between; flex-wrap: wrap; gap: 8px; border-bottom: 1px solid var(--line); padding: 8px 0; }.admin-notification-history time, .admin-notification-history small { color: var(--dim); font: 9px "IBM Plex Mono"; }
 @media (max-width: 640px) { .admin-inbox-toolbar { align-items: flex-start; flex-direction: column; }.admin-inquiry-heading { align-items: flex-start; flex-direction: column; } }
+
+
+/* Supplied SOLVEX visual layer: fitted, readable, and subtly parallaxed on scroll. */
+.uarefake-shell {
+  position: relative;
+  isolation: isolate;
+  overflow: clip;
+  background: #090e0d;
+}
+.uarefake-shell::before {
+  content: "";
+  position: fixed;
+  z-index: 0;
+  inset: -9vh -3vw;
+  pointer-events: none;
+  background: url("/solvex-background.jpg") center center / cover no-repeat;
+  opacity: .34;
+  filter: grayscale(.2) contrast(1.08) brightness(.72);
+  transform: translate3d(0, var(--solvex-scroll-y, 0px), 0) scale(1.08);
+  will-change: transform;
+}
+.uarefake-shell::after {
+  content: "";
+  position: fixed;
+  z-index: 0;
+  inset: 0;
+  pointer-events: none;
+  background:
+    linear-gradient(180deg, rgba(6, 9, 12, .76), rgba(6, 10, 9, .84) 48%, rgba(6, 9, 12, .94)),
+    radial-gradient(ellipse at 50% 20%, rgba(9, 14, 13, .05), rgba(9, 14, 13, .64));
+}
+.uarefake-shell > * {
+  position: relative;
+  z-index: 1;
+}
+@media (prefers-reduced-motion: reduce) {
+  .uarefake-shell::before {
+    transform: scale(1.08);
+  }
+}

@@ -76,6 +76,27 @@ export default function Home() {
     return () => { active = false; };
   }, []);
 
+  useEffect(() => {
+    let frame = 0;
+    const updateParallax = () => {
+      frame = 0;
+      document.documentElement.style.setProperty(
+        "--solvex-scroll-y",
+        `${Math.min(window.scrollY * 0.12, 180)}px`,
+      );
+    };
+    const onScroll = () => {
+      if (!frame) frame = window.requestAnimationFrame(updateParallax);
+    };
+    updateParallax();
+    window.addEventListener("scroll", onScroll, { passive: true });
+    return () => {
+      window.removeEventListener("scroll", onScroll);
+      if (frame) window.cancelAnimationFrame(frame);
+      document.documentElement.style.removeProperty("--solvex-scroll-y");
+    };
+  }, []);
+
   const authenticated = Boolean(session?.tenant?.tenant_id && session?.tenant?.user_id);
   const identity = session?.tenant?.email || session?.user?.email || "Verified tenant user";
 
