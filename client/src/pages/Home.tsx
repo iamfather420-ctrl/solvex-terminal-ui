@@ -1,11 +1,7 @@
 import { useEffect, useState } from "react";
 import { CheckCircle2, CircleDot, FileCheck2, LockKeyhole, LogOut, ShieldCheck, UserRound, Workflow } from "lucide-react";
 import { startLogin } from "@/const";
-import { SolvexProblemIntake } from "@/components/SolvexProblemIntake";
-import { ProofStatusPanel } from "@/components/ProofStatusPanel";
-import { ProofWorkflowControls } from "@/components/ProofWorkflowControls";
-import { AdminInquiryInbox } from "@/components/AdminInquiryInbox";
-import { OperationalExecutionWorkspace } from "@/components/OperationalExecutionWorkspace";
+import { UnifiedTerminalWorkspace } from "@/components/UnifiedTerminalWorkspace";
 import { signOutNeonAuthSession } from "@/components/useNeonAuthClient";
 
 type TenantSession = {
@@ -192,11 +188,7 @@ export default function Home() {
         </section>
 
         {sessionError && <p className="status-text status-blocked" role="alert">{sessionError}</p>}
-        {session?.tenant?.role === "OWNER" && <AdminInquiryInbox />}
-        <SolvexProblemIntake />
-        <OperationalExecutionWorkspace authenticated={authenticated} />
-        <ProofWorkflowControls authenticated={authenticated} />
-        <ProofStatusPanel />
+        <UnifiedTerminalWorkspace authenticated={authenticated} role={session?.tenant?.role} />
 
         <section className="terminal-lifecycle panel">
           <div className="panel-topline">
