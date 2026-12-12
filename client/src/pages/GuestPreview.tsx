@@ -79,7 +79,7 @@ export default function GuestPreview() {
       setGuestToken(token);
       setStatus("Guest identity created and read back through Neon Data API. Tenant RLS is active.");
     } catch (cause) {
-      setError(cause instanceof Error ? cause.message : "Guest identity experiment failed.");
+      setError(cause instanceof Error ? cause.message : "Guest identity setup failed.");
     } finally {
       setBusy(false);
     }
@@ -143,17 +143,17 @@ export default function GuestPreview() {
         </a>
         <div className="mt-8 flex items-center gap-3 text-cyan-300">
           <Fingerprint size={22} />
-          <p className="text-xs font-semibold uppercase tracking-[0.22em]">SOLVEX · Guest preview</p>
+          <p className="text-xs font-semibold uppercase tracking-[0.22em]">SOLVEX · Guest testing</p>
         </div>
-        <h1 className="mt-3 text-3xl font-semibold">Isolated guest workspace</h1>
+        <h1 className="mt-3 text-3xl font-semibold">Enter as a guest</h1>
         <p className="mt-3 text-sm leading-6 text-slate-400">
-          Create a temporary guest identity, then test an approved marketplace artifact in an isolated QuickJS preview.
+          Create a temporary guest identity and test an approved marketplace solution in an isolated preview.
           Guest testing never grants purchase, release, or source access.
         </p>
 
         {!experimentEnabled ? (
           <div className="mt-7 rounded-xl border border-amber-800 bg-amber-950/30 p-4 text-sm text-amber-200" role="status">
-            Guest preview is not enabled on this deployment. The Neon guest identity experiment is not connected to this build.
+            Guest access is not enabled on this deployment. Please contact SOLVEX support.
           </div>
         ) : (
           <>
