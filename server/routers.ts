@@ -18,13 +18,13 @@ const statusCatalog = {
   openai: { state: process.env.OPENAI_API_KEY ? "configured" : "waiting", label: "OpenAI API agent", detail: process.env.OPENAI_API_KEY ? "Server-side API credential is available." : "Set an OpenAI API secret to enable the standalone agent path." },
 } as const;
 
-const ADMIN_INBOX_ORIGIN = (process.env.SOLVEX_AUTH_ORIGIN || "https://solvex-kinetic-120-clone.onrender.com").replace(/\\/+$/, "");
+const ADMIN_INBOX_ORIGIN = (process.env.SOLVEX_AUTH_ORIGIN || "https://solvex-kinetic-120-clone.onrender.com").replace(/\/+$/, "");
 
 function adminSessionToken(ctx: { req: { headers: { authorization?: string; cookie?: string } } }): string {
   const authorization = ctx.req.headers.authorization ?? "";
   const bearer = authorization.startsWith("Bearer ") ? authorization.slice(7).trim() : "";
   const cookie = ctx.req.headers.cookie ?? "";
-  const match = cookie.match(/(?:^|;\\s*)sid=([a-f0-9]{64})(?:;|$)/);
+  const match = cookie.match(/(?:^|;\s*)sid=([a-f0-9]{64})(?:;|$)/);
   const token = bearer || match?.[1] || "";
   if (!/^[a-f0-9]{64}$/.test(token)) throw new TRPCError({ code: "UNAUTHORIZED", message: "A verified SOLVEX owner session is required." });
   return token;
