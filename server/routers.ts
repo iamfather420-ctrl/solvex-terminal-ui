@@ -304,12 +304,35 @@ export const appRouter = router({
         if (actualDigest !== artifact.sha256 || artifact.productionAuthorized !== false || !/^PRB-[a-f0-9]{24}$/.test(artifact.problemId)) {
           throw new TRPCError({ code: "PRECONDITION_FAILED", message: "Generated artifact failed local identity, digest, or authorization validation." });
         }
+        const paradoxEater = generated.engine.paradoxEater && typeof generated.engine.paradoxEater === "object"
+          ? generated.engine.paradoxEater as Record<string, unknown>
+          : null;
+        const activatedParadoxIds = Array.isArray(paradoxEater?.activatedParadoxIds)
+          ? paradoxEater.activatedParadoxIds.filter((value): value is string => typeof value === "string" && value.length > 0)
+          : [];
+        const activatedCount = typeof paradoxEater?.activatedCount === "number"
+          ? paradoxEater.activatedCount
+          : activatedParadoxIds.length;
+        if (!paradoxEater || activatedCount < 1 || activatedParadoxIds.length < 1) {
+          throw new TRPCError({ code: "PRECONDITION_FAILED", message: "PARADOX_ENGINE_NOT_EXECUTED: the existing Kinetic engine returned zero activated paradoxes; artifact generation is blocked." });
+        }
         const artifactRecordId = nanoid(12);
         await db.createSolutionArtifact({
           id: artifactRecordId, jobId: input.jobId, tenantId, artifactId: artifact.artifactId,
           sha256: actualDigest, artifactSource: artifact.source,
           sourceLocation: `kinetic-problem:${artifact.problemId}`,
           generationStatus: "HASH_VERIFIED", immutableContentReference: null,
+        });
+        await db.insertProofStageEvent({
+          id: nanoid(12), tenantId, problemId: input.problemId, jobId: input.jobId,
+          stage: "PARADOX_ENGINE", state: "PASS", actorId: ctx.user.id,
+          source: "KINETIC_PARADOX_EATER", linkedRecordId: input.jobId, evidenceAvailable: 1,
+          limitation: JSON.stringify({
+            contract: "TRACKS_EXECUTED",
+            activatedParadoxIds,
+            activatedCount,
+            engineStatus: generated.status,
+          }),
         });
         await db.updateSolutionJobState({ id: input.jobId, tenantId, problemId: input.problemId, state: "ARTIFACT_GENERATED_HASH_VERIFIED" });
         await db.insertProofStageEvent({

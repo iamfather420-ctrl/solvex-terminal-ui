@@ -65,10 +65,12 @@ function sha256(source: string): string {
 function asArtifact(body: Record<string, unknown>): SolvexJitArtifact {
   const nested = body.jitArtifact && typeof body.jitArtifact === "object" ? body.jitArtifact as Record<string, unknown> : null;
   const universal = body.universalEngine && typeof body.universalEngine === "object" ? body.universalEngine as Record<string, unknown> : null;
-  const source = typeof nested?.source === "string" ? nested.source : "";
-  const digest = typeof nested?.sha256 === "string" ? nested.sha256.toLowerCase() : "";
+  const universalArtifact = universal?.jitArtifact && typeof universal.jitArtifact === "object" ? universal.jitArtifact as Record<string, unknown> : null;
+  const artifact = nested ?? universalArtifact;
+  const source = typeof artifact?.source === "string" ? artifact.source : "";
+  const digest = typeof artifact?.sha256 === "string" ? artifact.sha256.toLowerCase() : "";
   const problemId = typeof body.problemId === "string" ? body.problemId : typeof universal?.problemId === "string" ? universal.problemId : "";
-  const artifactId = typeof nested?.artifactId === "string" ? nested.artifactId : "";
+  const artifactId = typeof artifact?.artifactId === "string" ? artifact.artifactId : "";
   if (!source || !/^[a-f0-9]{64}$/.test(digest) || sha256(source) !== digest || !problemId || !artifactId) {
     throw new SolvexAdapterError("SOLVEX did not return a complete hash-valid JIT artifact.");
   }
@@ -128,7 +130,7 @@ export async function retrieveSolvexJitArtifact(input: SolvexProblemInput): Prom
   proofTerminal: Record<string, unknown>;
   independentVerifier: Record<string, unknown>;
 }> {
-  const body = await request("/kinetic/solve-node-free", { method: "POST", body: JSON.stringify(input) });
+  const body = await request("/kinetic/solve", { method: "POST", body: JSON.stringify(input) });
   const object = (value: unknown): Record<string, unknown> =>
     value && typeof value === "object" && !Array.isArray(value) ? value as Record<string, unknown> : {};
   const status = typeof body.status === "string" ? body.status : "UNKNOWN";
@@ -143,17 +145,11 @@ export async function retrieveSolvexJitArtifact(input: SolvexProblemInput): Prom
 }
 
 /** Exact-artifact execution only. The Full-Build route recomputes the digest. */
-export async function executeSolvexJitArtifact(input: { artifact: SolvexJitArtifact; record: Record<string, unknown> }) {
-  const body = await request("/kinetic/jit/execute", {
-    method: "POST",
-    headers: { authorization: `Bearer ${executionToken()}` },
-    body: JSON.stringify({ source: input.artifact.source, expectedSha256: input.artifact.sha256, record: input.record }),
-  });
-  const returnedDigest = typeof body.artifactSha256 === "string" ? body.artifactSha256.toLowerCase() : null;
-  if (returnedDigest !== input.artifact.sha256.toLowerCase()) {
-    throw new SolvexAdapterError("Kinetic execution receipt did not return the exact artifact digest.");
-  }
-  return body;
+export async function executeSolvexJitArtifact(input: { artifact: SolvexJitArtifact; record: Record<string, unknown> }): Promise<Record<string, unknown>> {
+  void input;
+  throw new SolvexAdapterError(
+    "EXACT_ARTIFACT_EXECUTION_UNAVAILABLE: the existing Kinetic service does not expose /kinetic/jit/execute; /kinetic/execute regenerates a solution and cannot be used as exact-artifact execution.",
+  );
 }
 
 /** Invokes the real Kinetic execution/verification path and binds its generated artifact digest. */
