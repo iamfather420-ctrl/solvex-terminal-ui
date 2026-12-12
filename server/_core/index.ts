@@ -274,6 +274,70 @@ async function proxySolvexEnterprise(req: Request, res: Response) {
   }
 }
 
+/** Same-origin guest preview gateway. Neon Auth guest JWT is forwarded to Kinetic;
+ * tenant identity and artifact selection remain server-derived in Kinetic.
+ */
+async function proxyGuestPreview(req: Request, res: Response) {
+  const incomingHost = (req.headers.host || "").split(",")[0].trim().toLowerCase();
+  if (!new Set(["uarefake.space", "www.uarefake.space"]).has(incomingHost)) {
+    return res.status(400).set("Cache-Control", "no-store").json({ state: "UNTRUSTED_GUEST_PREVIEW_HOST" });
+  }
+  if (req.method !== "POST") return res.status(405).set("Allow", "POST").set("Cache-Control", "no-store").json({ state: "GUEST_PREVIEW_METHOD_NOT_ALLOWED" });
+  let base: URL;
+  try {
+    base = new URL(process.env.SOLVEX_KINETIC_URL || "https://solvex-kinetic-120-clone.onrender.com");
+  } catch {
+    return res.status(503).set("Cache-Control", "no-store").json({ state: "KINETIC_UPSTREAM_NOT_CONFIGURED" });
+  }
+  if (base.protocol !== "https:" || base.hostname.toLowerCase() !== SOLVEX_KINETIC_HOST ||
+      base.username || base.password || base.pathname !== "/" || base.search || base.hash) {
+    return res.status(503).set("Cache-Control", "no-store").json({ state: "KINETIC_UPSTREAM_NOT_CONFIGURED" });
+  }
+  const incoming = new URL(req.originalUrl, "https://uarefake.space");
+  const suffix = incoming.pathname.replace(/^\/api\/guest-preview/, "");
+  if (!/^\/sessions(?:\/[0-9a-f-]{36}\/runs)?$/i.test(suffix)) {
+    return res.status(404).set("Cache-Control", "no-store").json({ state: "GUEST_PREVIEW_ROUTE_NOT_FOUND" });
+  }
+  const body = req.body === undefined ? "{}" : JSON.stringify(req.body);
+  if (Buffer.byteLength(body, "utf8") > 64 * 1024) {
+    return res.status(413).set("Cache-Control", "no-store").json({ state: "GUEST_PREVIEW_REQUEST_TOO_LARGE" });
+  }
+  const headers = new Headers({ accept: "application/json", "content-type": "application/json" });
+  const authorization = req.headers.authorization;
+  if (typeof authorization === "string" && authorization) headers.set("authorization", authorization);
+  for (const name of ["x-request-id", "x-correlation-id"]) {
+    const value = req.headers[name];
+    if (typeof value === "string" && value) headers.set(name, value);
+  }
+  headers.set("x-forwarded-host", incomingHost);
+  headers.set("x-forwarded-proto", "https");
+  try {
+    const target = new URL(`/kinetic/guest-preview${suffix}${incoming.search}`, base);
+    const upstream = await fetch(target, {
+      method: "POST", headers, body, redirect: "manual", cache: "no-store",
+      signal: AbortSignal.timeout(70_000),
+    });
+    if (upstream.status >= 300 && upstream.status < 400) {
+      return res.status(502).set("Cache-Control", "no-store").json({ state: "UNEXPECTED_GUEST_PREVIEW_REDIRECT" });
+    }
+    res.status(upstream.status);
+    for (const name of ["content-type", "cache-control", "pragma", "retry-after"]) {
+      const value = upstream.headers.get(name);
+      if (value) res.setHeader(name, value);
+    }
+    res.setHeader("Cache-Control", "no-store");
+    res.setHeader("x-solvex-gateway", "guest-preview");
+    return res.end(Buffer.from(await upstream.arrayBuffer()));
+  } catch (error) {
+    console.error("[SOLVEX-GUEST-PREVIEW-GATEWAY] upstream request failed", {
+      method: req.method, path: incoming.pathname, error: error instanceof Error ? error.message : "unknown",
+    });
+    if (!res.headersSent) return res.status(502).set("Cache-Control", "no-store").json({
+      state: "GUEST_PREVIEW_UPSTREAM_UNAVAILABLE",
+    });
+  }
+}
+
 export async function createApp(server: ReturnType<typeof createServer> = createServer()) {
   const app = express();
   app.use(express.json({ limit: "50mb" }));
@@ -283,6 +347,7 @@ export async function createApp(server: ReturnType<typeof createServer> = create
   // authorization-code flow, callback validation, cookies, and tenant-session authority.
   for (const path of SOLVEX_AUTH_PATHS) app.get(path, proxySolvexAuth);
   app.use("/api/enterprise", proxySolvexEnterprise);
+  app.use("/api/guest-preview", proxyGuestPreview);
   app.get("/api/platform/config.js", (_req, res) => res.set("Cache-Control", "no-store").type("application/javascript").send(publicPlatformScript()));
   registerStorageProxy(app);
   app.get("/api/terminal/stream/:id", async (req, res) => {
