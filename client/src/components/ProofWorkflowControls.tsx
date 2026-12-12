@@ -150,15 +150,20 @@ export function ProofWorkflowControls({ authenticated }: { authenticated: boolea
       setNotice(`Customer trial accepted: ${payload.state || "DISPATCHED"}. Job ${payload.job_id || "created"}. Production release, delivery, and payment remain unauthorized.`);
       await load(true);
       if (payload.job_id) {
-        const jobResponse = await fetch(`/api/enterprise/solution-jobs/${encodeURIComponent(payload.job_id)}`, {
-          credentials: "include",
-          cache: "no-store",
-        });
-        const jobPayload = await readApi(jobResponse);
-        setJobs(current => ({ ...current, [payload.job_id as string]: jobPayload.job ?? {} }));
         setProblems(current => current.map(problem => problem.id === selected.id
-          ? { ...problem, solution_job_id: payload.job_id, solution_job_status: jobPayload.job?.status }
+          ? { ...problem, solution_job_id: payload.job_id, solution_job_status: "QUEUED" }
           : problem));
+        setJobs(current => ({ ...current, [payload.job_id as string]: current[payload.job_id as string] ?? { status: "QUEUED" } }));
+        try {
+          const jobResponse = await fetch(`/api/enterprise/solution-jobs/${encodeURIComponent(payload.job_id)}`, {
+            credentials: "include",
+            cache: "no-store",
+          });
+          const jobPayload = await readApi(jobResponse);
+          setJobs(current => ({ ...current, [payload.job_id as string]: jobPayload.job ?? {} }));
+        } catch {
+          // The active-job poll will retry; dispatch acceptance remains distinct from readback.
+        }
       }
     } catch (cause) {
       setError(cause instanceof Error ? cause.message : "Customer trial was not confirmed.");
