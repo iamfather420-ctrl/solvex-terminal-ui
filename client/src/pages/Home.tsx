@@ -6,6 +6,7 @@ import { ProofStatusPanel } from "@/components/ProofStatusPanel";
 import { ProofWorkflowControls } from "@/components/ProofWorkflowControls";
 import { AdminInquiryInbox } from "@/components/AdminInquiryInbox";
 import { OperationalExecutionWorkspace } from "@/components/OperationalExecutionWorkspace";
+import { signOutNeonAuthSession } from "@/components/useNeonAuthClient";
 
 type TenantSession = {
   user?: { email?: string };
@@ -119,7 +120,11 @@ export default function Home() {
           {authenticated ? (
             <>
               <span className="uarefake-user" title={identity}>{identity}</span>
-              <a className="uarefake-header-button" href="/api/logout"><LogOut size={14} /> Sign out</a>
+              <button className="uarefake-header-button" type="button" onClick={async () => {
+                try { await signOutNeonAuthSession(); }
+                catch (error) { console.error("[SOLVEX sign-out] Neon Auth session could not be ended", error); }
+                window.location.assign("/api/logout");
+              }}><LogOut size={14} /> Sign out</button>
             </>
           ) : (
             <button className="uarefake-header-button uarefake-header-primary" onClick={() => startLogin()}>
