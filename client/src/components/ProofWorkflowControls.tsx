@@ -30,6 +30,7 @@ type ApiPayload = {
   trial_scope?: string;
   worker_readiness?: { status?: string };
   worker_state?: string;
+  worker_failure_stage?: string;
   worker_missing?: string[];
   production_release_authorized?: boolean;
   delivery_authorized?: boolean;
@@ -49,6 +50,7 @@ async function readApi(response: Response): Promise<ApiPayload> {
     const base = payload.message || payload.reason || payload.state || `Enterprise request failed (HTTP ${response.status}).`;
     const diagnostics = [
       payload.worker_state ? `Worker state: ${payload.worker_state}` : "",
+      payload.worker_failure_stage ? `Worker failure stage: ${payload.worker_failure_stage}` : "",
       payload.worker_missing?.length ? `Missing or invalid worker configuration: ${payload.worker_missing.join(", ")}` : "",
     ].filter(Boolean);
     throw new Error([base, ...diagnostics].join(" — "));
