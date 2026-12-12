@@ -8,6 +8,7 @@ type Inquiry = { id: string; name: string; email: string; inquiryType: string; m
 type AdminNotification = { id: string; name: string; inquiryType: string; createdAt: string; readAt: string | null };
 
 export function AdminInquiryInbox() {
+  const me = trpc.auth.me.useQuery();
   const utils = trpc.useUtils();
   const query = trpc.adminInbox.list.useQuery(undefined, {
     refetchInterval: 15000,
@@ -31,6 +32,8 @@ export function AdminInquiryInbox() {
     }
     previousUnread.current = unreadCount;
   }, [unreadCount]);
+
+  if (me.data?.role !== "admin") return null;
 
   const inquiries = (query.data?.inquiries ?? []) as Inquiry[];
   const notifications = (query.data?.notifications ?? []) as AdminNotification[];
