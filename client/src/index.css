@@ -274,3 +274,31 @@ button:disabled { cursor: not-allowed; opacity: .48; }
 .uarefake-shell .terminal-readiness-note {
   background: rgba(18, 24, 20, .34);
 }
+
+
+/* Banner fit: preserve the complete supplied artwork at every viewport width. */
+.uarefake-shell .solvex-banner {
+  height: auto;
+  min-height: 0;
+  overflow: hidden;
+}
+.uarefake-shell .solvex-banner img {
+  display: block;
+  width: 100%;
+  max-width: 100%;
+  height: auto;
+  min-height: 0;
+  max-height: none;
+  object-fit: contain;
+  object-position: center;
+}
+@media (max-width: 600px) {
+  .uarefake-shell .solvex-banner img {
+    width: 100%;
+    height: auto;
+    min-height: 0;
+    max-height: none;
+    object-fit: contain;
+    object-position: center;
+  }
+}
