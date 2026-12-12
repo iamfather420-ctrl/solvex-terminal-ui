@@ -89,8 +89,6 @@ export interface EnterpriseCustomerProblem {
   constraints: string[];
   status: string;
   created_at: string;
-  solution_job_id?: string | null;
-  solution_job_status?: string | null;
 }
 
 export async function listEnterpriseCustomerProblems(tenantId: string): Promise<EnterpriseCustomerProblem[]> {
@@ -118,49 +116,8 @@ export async function listEnterpriseCustomerProblems(tenantId: string): Promise<
     return {
       id: row.id, title: row.title, description: row.description, industry: row.industry,
       constraints: row.constraints as string[], status: row.status, created_at: new Date(String(row.created_at)).toISOString(),
-      solution_job_id: typeof row.solution_job_id === "string" ? row.solution_job_id : null,
-      solution_job_status: typeof row.solution_job_status === "string" ? row.solution_job_status : null,
     };
   });
-}
-
-
-/** Starts a tenant-owned bounded trial through the trusted terminal-service bridge. */
-export async function startEnterpriseCustomerTrial(input: { problemId: string; tenantId: string; userId: string }): Promise<Record<string, unknown>> {
-  if (!/^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(input.problemId) ||
-      !/^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(input.tenantId) ||
-      !input.userId.trim() || input.userId.length > 256) {
-    throw new SolvexAdapterError("Verified customer, tenant, or problem identity is invalid; trial dispatch blocked.");
-  }
-  const body = await request(`/api/enterprise/terminal/problems/${encodeURIComponent(input.problemId)}/customer-trial`, {
-    method: "POST",
-    headers: { authorization: `Bearer ${executionToken()}` },
-    body: JSON.stringify({ tenant_id: input.tenantId, user_id: input.userId }),
-  });
-  if (!["CUSTOMER_TRIAL_DISPATCHED", "CUSTOMER_TRIAL_ALREADY_ACTIVE"].includes(String(body.state)) ||
-      typeof body.job_id !== "string") {
-    throw new SolvexAdapterError("SOLVEX did not confirm the tenant-bound customer trial dispatch.");
-  }
-  return body;
-}
-
-/** Reads the persisted 21-stage ledger for one job, never a client-generated progress value. */
-export async function getEnterpriseCustomerSolutionJob(tenantId: string, jobId: string): Promise<Record<string, unknown>> {
-  if (!/^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(tenantId) ||
-      !/^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(jobId)) {
-    throw new SolvexAdapterError("Verified tenant or solution-job identity is invalid.");
-  }
-  const body = await request(`/api/enterprise/terminal/solution-jobs/${encodeURIComponent(jobId)}/readback`, {
-    method: "POST",
-    headers: { authorization: `Bearer ${executionToken()}` },
-    body: JSON.stringify({ tenant_id: tenantId }),
-  });
-  const job = body.job && typeof body.job === "object" && !Array.isArray(body.job)
-    ? body.job as Record<string, unknown> : null;
-  if (body.state !== "TENANT_SCOPED_TERMINAL_JOB_READBACK" || !job || job.id !== jobId || !Array.isArray(job.stages) || job.stages.length !== 21) {
-    throw new SolvexAdapterError("SOLVEX job readback failed tenant binding or 21-stage ledger validation.");
-  }
-  return job;
 }
 
 
