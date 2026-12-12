@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
-import { AlertCircle, Play, RefreshCw, ShieldCheck } from "lucide-react";
+import { AlertCircle, CheckCircle2, Circle, LoaderCircle, Play, RefreshCw, ShieldCheck } from "lucide-react";
 
 type Problem = {
   id: string;
@@ -13,12 +13,18 @@ type Stage = {
   stage_name: string;
   status: string;
   reason?: string | null;
+  duration_ms?: number | null;
+  source_sha256?: string | null;
+  recorded_at?: string | null;
+  customer_evidence?: Record<string, unknown>;
 };
 type Job = {
   id?: string;
   status?: string;
   stages?: Stage[];
   source_sha256?: string | null;
+  started_at?: string | null;
+  finished_at?: string | null;
 };
 type ApiPayload = {
   state?: string;
@@ -108,10 +114,25 @@ export function ProofWorkflowControls({ authenticated }: { authenticated: boolea
 
   useEffect(() => { void load(); }, [load]);
   useEffect(() => {
-    if (!authenticated || !active) return;
-    const timer = window.setInterval(() => { void load(true); }, 8000);
-    return () => window.clearInterval(timer);
-  }, [authenticated, active, load]);
+    const jobId = selected?.solution_job_id;
+    if (!authenticated || !active || !jobId) return;
+    let stopped = false;
+    const refreshCurrentJob = async () => {
+      try {
+        const response = await fetch(`/api/enterprise/solution-jobs/${encodeURIComponent(jobId)}`, {
+          credentials: "include",
+          cache: "no-store",
+        });
+        const payload = await readApi(response);
+        if (!stopped) setJobs(current => ({ ...current, [jobId]: payload.job ?? {} }));
+      } catch {
+        // Keep the last authenticated receipt snapshot visible during a transient poll failure.
+      }
+    };
+    void refreshCurrentJob();
+    const timer = window.setInterval(() => { void refreshCurrentJob(); }, 1200);
+    return () => { stopped = true; window.clearInterval(timer); };
+  }, [authenticated, active, selected?.solution_job_id]);
 
   const startTrial = async () => {
     if (!selected || starting) return;
@@ -136,6 +157,9 @@ export function ProofWorkflowControls({ authenticated }: { authenticated: boolea
   };
 
   const stages = Array.isArray(selectedJob?.stages) ? selectedJob.stages : [];
+  const passedStages = stages.filter(stage => stage.status === "PASSED").length;
+  const runningStage = stages.find(stage => stage.status === "RUNNING");
+  const stoppedStage = stages.find(stage => stage.status === "FAILED" || stage.status === "BLOCKED");
   const hasJob = Boolean(selected?.solution_job_id);
   const jobStatus = selectedJob?.status ?? selected?.solution_job_status ?? "";
   // A queued job already has its 21-stage receipt rows, but has not yet been
@@ -184,19 +208,51 @@ export function ProofWorkflowControls({ authenticated }: { authenticated: boolea
                     <span className="terminal-status-label">SOLUTION JOB</span>
                     <strong>{selectedJob?.status ?? selected?.solution_job_status ?? "LOADING"}</strong>
                     {selectedJob?.source_sha256 && <p className="status-text" style={{ overflowWrap: "anywhere" }}>Candidate SHA-256: {selectedJob.source_sha256}</p>}
-                    <p className="status-text">The exact job is read back from the enterprise service. A stage is shown only when its receipt is returned.</p>
+                    <p className="status-text">The exact job and every stage state are read back from the enterprise service. A stage is checked off only after its receipt is persisted and returned.</p>
                   </div>
                 )}
                 {stages.length > 0 && (
                   <div style={{ display: "grid", gap: 0, borderTop: "1px solid var(--line)" }}>
-                    <div className="panel-title" style={{ padding: "12px 0" }}>LIVE CANDIDATE TEST RECEIPTS · {stages.length}</div>
-                    {stages.map(stage => (
-                      <div key={stage.stage_number} style={{ display: "grid", gridTemplateColumns: "28px minmax(0,1fr) auto", gap: 8, alignItems: "start", padding: "9px 0", borderTop: "1px solid var(--line)" }}>
-                        <span className="status-text">{String(stage.stage_number).padStart(2, "0")}</span>
-                        <div><strong style={{ fontSize: 11 }}>{stage.stage_name}</strong>{stage.reason && <p className="status-text">{stage.reason}</p>}</div>
-                        <span className="status-text">{stage.status}</span>
-                      </div>
-                    ))}
+                    <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 10, padding: "12px 0" }}>
+                      <div className="panel-title">LIVE CANDIDATE TEST · 21 ORDERED STAGES</div>
+                      <strong className="status-text">{passedStages}/21 PASSED</strong>
+                    </div>
+                    <div style={{ height: 4, background: "var(--line)", borderRadius: 4, overflow: "hidden" }}>
+                      <div style={{ width: `${(passedStages / 21) * 100}%`, height: "100%", background: "var(--success, #39b980)", transition: "width 180ms ease" }} />
+                    </div>
+                    {selectedJob?.status === "RUNNING" && !runningStage && !stoppedStage && (
+                      <p className="status-text" role="status" style={{ padding: "10px 0" }}>CANDIDATE PREPARATION · Waiting for Stage 1 to begin.</p>
+                    )}
+                    {stages.map(stage => {
+                      const passed = stage.status === "PASSED";
+                      const running = stage.status === "RUNNING";
+                      const blocked = stage.status === "BLOCKED" || stage.status === "FAILED";
+                      return (
+                        <div key={stage.stage_number} style={{ display: "grid", gridTemplateColumns: "24px minmax(0,1fr) auto", gap: 9, alignItems: "start", padding: "10px 0", borderTop: "1px solid var(--line)" }}>
+                          <span aria-label={passed ? "Receipt passed" : running ? "Stage running" : blocked ? "Stage blocked" : "Not started"} style={{ color: passed ? "var(--success, #39b980)" : blocked ? "var(--danger, #e36b6b)" : running ? "var(--accent)" : "var(--muted)", paddingTop: 1 }}>
+                            {passed ? <CheckCircle2 size={17} /> : running ? <LoaderCircle size={17} className="animate-spin" /> : blocked ? <AlertCircle size={17} /> : <Circle size={17} />}
+                          </span>
+                          <div style={{ minWidth: 0 }}>
+                            <strong style={{ fontSize: 11 }}>{String(stage.stage_number).padStart(2, "0")} · {stage.stage_name}</strong>
+                            {running && <p className="status-text" role="status">RUNNING · Awaiting this stage's completion receipt.</p>}
+                            {stage.reason && <p className="status-text">{stage.reason}</p>}
+                            {stage.recorded_at && (
+                              <p className="status-text" style={{ overflowWrap: "anywhere" }}>
+                                RECEIPT {passed ? "CONFIRMED" : "RECORDED"} · {new Date(stage.recorded_at).toLocaleString()}
+                                {typeof stage.duration_ms === "number" ? ` · ${stage.duration_ms} ms` : ""}
+                              </p>
+                            )}
+                            {stage.source_sha256 && (
+                              <p className="status-text" style={{ overflowWrap: "anywhere" }}>SOURCE SHA-256 · {stage.source_sha256}</p>
+                            )}
+                          </div>
+                          <span className="status-text" style={{ color: passed ? "var(--success, #39b980)" : blocked ? "var(--danger, #e36b6b)" : running ? "var(--accent)" : "var(--muted)", whiteSpace: "nowrap" }}>
+                            {passed ? "CHECKED OFF" : running ? "IN PROGRESS" : stage.status}
+                          </span>
+                        </div>
+                      );
+                    })}
+                    {stoppedStage && <p className="status-text status-blocked" role="alert">Pipeline stopped at Stage {stoppedStage.stage_number}. Later stages remain NOT_STARTED.</p>}
                   </div>
                 )}
                 {hasJob && stages.length === 0 && <p className="status-text">The job exists, but stage receipts have not yet been returned. Refreshing automatically while the job is active.</p>}
