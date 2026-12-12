@@ -1,6 +1,6 @@
 
 import { systemRouter } from "./_core/systemRouter";
-import { adminProcedure, protectedProcedure, publicProcedure, router } from "./_core/trpc";
+import { ownerAdminProcedure, protectedProcedure, publicProcedure, router } from "./_core/trpc";
 import { TRPCError } from "@trpc/server";
 import { z } from "zod";
 import { nanoid } from "nanoid";
@@ -53,8 +53,8 @@ async function callAdminInbox(ctx: { req: { headers: { authorization?: string; c
 export const appRouter = router({
   system: systemRouter,
   adminInbox: router({
-    list: adminProcedure.query(({ ctx }) => callAdminInbox(ctx, "")),
-    update: adminProcedure.input(z.object({
+    list: ownerAdminProcedure.query(({ ctx }) => callAdminInbox(ctx, "")),
+    update: ownerAdminProcedure.input(z.object({
       id: z.string().uuid(),
       status: z.enum(["NEW", "REVIEWING", "CLOSED", "SPAM"]).optional(),
       markRead: z.boolean().optional(),
