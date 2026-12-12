@@ -24,7 +24,7 @@ type AuthExtension = {
     resetPassword(input: { email: string; otp: string; password: string }): Promise<{ error?: { message?: string } | null }>;
   };
   signIn: {
-    social(input: { provider: "google"; callbackURL: string }): Promise<{ data?: unknown; error?: { message?: string } | null }>;
+    social(input: { provider: "google"; callbackURL: string; prompt?: "select_account" }): Promise<{ data?: unknown; error?: { message?: string } | null }>;
   };
   signUp: {
     email(input: { email: string; password: string; name: string }): Promise<{ data?: { user?: { id: string; email: string; emailVerified?: boolean }; token?: string | null } | null; error?: { message?: string } | null }>;
@@ -126,6 +126,13 @@ export function NeonAuthPages() {
         const data = unwrapAuthResult<any>(await auth.getSession());
         if (data?.session?.user || data?.user) {
           try {
+            // Consume the callback marker immediately. It is a one-time handoff,
+            // not a persistent instruction to resume this session on later visits.
+            if (isAuthCallback) {
+              const cleanUrl = new URL(window.location.href);
+              cleanUrl.searchParams.delete("solvex_auth_callback");
+              window.history.replaceState(window.history.state, "", cleanUrl.pathname + cleanUrl.search + cleanUrl.hash);
+            }
             // Both Google and email sign-in return through this same page.
             // Continue into the server-authoritative SOLVEX session even when
             // the user arrived directly rather than through an OAuth client.
@@ -173,6 +180,7 @@ export function NeonAuthPages() {
       callback.searchParams.set("solvex_auth_callback", "1");
       const result = await auth.signIn.social({
         provider: "google",
+        prompt: "select_account",
         // Preserve the OAuth authorization request and optional first-workspace
         // name so Neon Auth can resume the exact SOLVEX callback.
         callbackURL: callback.toString(),
