@@ -211,3 +211,25 @@ button:disabled { cursor: not-allowed; opacity: .48; }
     transform: scale(1.08);
   }
 }
+
+/* Operational execution workspace */
+.operational-workspace { margin-top: 16px; }
+.operational-workspace .panel-topline { gap: 12px; }
+.operational-workspace .panel-topline > .button { margin-left: auto; }
+.workspace-grid { display: grid; gap: 8px; }
+.workspace-grid-four { grid-template-columns: repeat(4, minmax(0, 1fr)); }
+.workspace-section { display: grid; gap: 10px; border-top: 1px solid var(--line); padding-top: 14px; }
+.workspace-field { display: grid; gap: 6px; color: var(--muted); font-size: 11px; }
+.workspace-field select, .workspace-form input, .workspace-form select, .workspace-form textarea { width: 100%; box-sizing: border-box; background: var(--ink); color: var(--text); border: 1px solid var(--line-strong); border-radius: 5px; padding: 9px; font: 11px 'IBM Plex Mono', monospace; }
+.workspace-form { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) auto; gap: 8px; align-items: end; }
+.workspace-form textarea { grid-column: 1 / span 2; resize: vertical; }
+.workspace-actions { display: flex; flex-wrap: wrap; gap: 8px; }
+.workspace-row { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 10px; align-items: start; padding: 10px 0; border-top: 1px solid var(--line); }
+.workspace-row strong, .workspace-row small { display: block; }
+.workspace-row strong { font-size: 11px; }
+.workspace-row small { color: var(--muted); font: 9px 'IBM Plex Mono', monospace; margin-top: 4px; overflow-wrap: anywhere; }
+.workspace-disclosure { border: 1px solid var(--line); padding: 10px; background: rgba(7, 12, 18, .38); }
+.workspace-disclosure summary { cursor: pointer; color: var(--muted); font: 10px 'IBM Plex Mono', monospace; letter-spacing: .08em; }
+.workspace-disclosure pre { white-space: pre-wrap; overflow-wrap: anywhere; color: var(--text); font: 10px/1.55 'IBM Plex Mono', monospace; margin: 10px 0 0; }
+@media (max-width: 900px) { .workspace-grid-four { grid-template-columns: repeat(2, minmax(0, 1fr)); } .workspace-form { grid-template-columns: 1fr; } .workspace-form textarea { grid-column: auto; } }
+@media (max-width: 560px) { .workspace-grid-four { grid-template-columns: 1fr; } .operational-workspace .panel-topline { align-items: flex-start; flex-wrap: wrap; } .operational-workspace .panel-topline > .button { margin-left: 0; } }
