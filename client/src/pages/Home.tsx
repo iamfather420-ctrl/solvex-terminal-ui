@@ -130,6 +130,12 @@ export default function Home() {
       </header>
 
       <main className="uarefake-main">
+        <section className="solvex-banner" aria-label="SOLVEX Infinite Space Solution Engine">
+          <img
+            src="/solvex-banner.png"
+            alt="SOLVEX Infinite Space Solution Engine — The ultimate solution without limits"
+          />
+        </section>
         <section className="uarefake-hero">
           <div className="uarefake-eyebrow"><span /> INFINITE SPACE SOLUTION ENGINE</div>
           <h1>Real problems.<br /><em>Factual solutions. Verifiable proof.</em></h1>
