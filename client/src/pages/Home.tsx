@@ -133,7 +133,7 @@ export default function Home() {
           )}
           {import.meta.env.VITE_SOLVEX_GUEST_EXPERIMENT === "true" && (
             <button
-              className="uarefake-header-button uarefake-header-guest"
+              className="uarefake-header-button uarefake-header-primary uarefake-header-guest"
               type="button"
               onClick={() => window.location.assign("/guest-preview")}
             >
