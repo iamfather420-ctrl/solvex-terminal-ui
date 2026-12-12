@@ -4,6 +4,8 @@ import { toast } from "sonner";
 import { trpc } from "@/lib/trpc";
 
 const statuses = ["NEW", "REVIEWING", "CLOSED", "SPAM"] as const;
+type Inquiry = { id: string; name: string; email: string; inquiryType: string; message: string; status: typeof statuses[number]; readAt: string | null; createdAt: string };
+type AdminNotification = { id: string; name: string; inquiryType: string; createdAt: string; readAt: string | null };
 
 export function AdminInquiryInbox() {
   const utils = trpc.useUtils();
@@ -30,8 +32,8 @@ export function AdminInquiryInbox() {
     previousUnread.current = unreadCount;
   }, [unreadCount]);
 
-  const inquiries = query.data?.inquiries ?? [];
-  const notifications = query.data?.notifications ?? [];
+  const inquiries = (query.data?.inquiries ?? []) as Inquiry[];
+  const notifications = (query.data?.notifications ?? []) as AdminNotification[];
 
   return (
     <section className="panel admin-inquiry-inbox" aria-label="Owner business inquiry inbox">
