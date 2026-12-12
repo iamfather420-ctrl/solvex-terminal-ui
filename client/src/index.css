@@ -187,8 +187,8 @@ button:disabled { cursor: not-allowed; opacity: .48; }
   inset: -9vh -3vw;
   pointer-events: none;
   background: url("/solvex-background.jpg") center center / cover no-repeat;
-  opacity: .34;
-  filter: grayscale(.2) contrast(1.08) brightness(.72);
+  opacity: .50;
+  filter: grayscale(.12) contrast(1.04) brightness(.96);
   transform: translate3d(0, var(--solvex-scroll-y, 0px), 0) scale(1.08);
   will-change: transform;
 }
@@ -199,8 +199,8 @@ button:disabled { cursor: not-allowed; opacity: .48; }
   inset: 0;
   pointer-events: none;
   background:
-    linear-gradient(180deg, rgba(6, 9, 12, .76), rgba(6, 10, 9, .84) 48%, rgba(6, 9, 12, .94)),
-    radial-gradient(ellipse at 50% 20%, rgba(9, 14, 13, .05), rgba(9, 14, 13, .64));
+    linear-gradient(180deg, rgba(6, 9, 12, .56), rgba(6, 10, 9, .66) 48%, rgba(6, 9, 12, .80)),
+    radial-gradient(ellipse at 50% 20%, rgba(9, 14, 13, .02), rgba(9, 14, 13, .42));
 }
 .uarefake-shell > * {
   position: relative;
