@@ -43,15 +43,3 @@ export const adminProcedure = t.procedure.use(
     });
   }),
 );
-
-/** Business owner/admin authority comes from the signed SOLVEX tenant-session claim, not a browser-supplied role. */
-export const ownerAdminProcedure = t.procedure.use(
-  t.middleware(async opts => {
-    const { ctx, next } = opts;
-    const role = ctx.tenantRole?.toUpperCase() ?? "";
-    if (!ctx.user || (role !== "OWNER" && role !== "ADMIN")) {
-      throw new TRPCError({ code: "FORBIDDEN", message: "Verified SOLVEX business owner/admin membership is required." });
-    }
-    return next({ ctx: { ...ctx, user: ctx.user } });
-  }),
-);
