@@ -1,6 +1,6 @@
 
 import { systemRouter } from "./_core/systemRouter";
-import { protectedProcedure, publicProcedure, router } from "./_core/trpc";
+import { adminProcedure, protectedProcedure, publicProcedure, router } from "./_core/trpc";
 import { TRPCError } from "@trpc/server";
 import { z } from "zod";
 import { nanoid } from "nanoid";
@@ -18,8 +18,47 @@ const statusCatalog = {
   openai: { state: process.env.OPENAI_API_KEY ? "configured" : "waiting", label: "OpenAI API agent", detail: process.env.OPENAI_API_KEY ? "Server-side API credential is available." : "Set an OpenAI API secret to enable the standalone agent path." },
 } as const;
 
+const ADMIN_INBOX_ORIGIN = (process.env.SOLVEX_AUTH_ORIGIN || "https://solvex-kinetic-120-clone.onrender.com").replace(/\\/+$/, "");
+
+function adminSessionToken(ctx: { req: { headers: { authorization?: string; cookie?: string } } }): string {
+  const authorization = ctx.req.headers.authorization ?? "";
+  const bearer = authorization.startsWith("Bearer ") ? authorization.slice(7).trim() : "";
+  const cookie = ctx.req.headers.cookie ?? "";
+  const match = cookie.match(/(?:^|;\\s*)sid=([a-f0-9]{64})(?:;|$)/);
+  const token = bearer || match?.[1] || "";
+  if (!/^[a-f0-9]{64}$/.test(token)) throw new TRPCError({ code: "UNAUTHORIZED", message: "A verified SOLVEX owner session is required." });
+  return token;
+}
+
+async function callAdminInbox(ctx: { req: { headers: { authorization?: string; cookie?: string } } }, path: string, method = "GET", body?: unknown) {
+  const response = await fetch(`${ADMIN_INBOX_ORIGIN}/api/admin/public-inquiries${path}`, {
+    method,
+    headers: {
+      authorization: `Bearer ${adminSessionToken(ctx)}`,
+      accept: "application/json",
+      ...(body === undefined ? {} : { "content-type": "application/json" }),
+    },
+    ...(body === undefined ? {} : { body: JSON.stringify(body) }),
+    cache: "no-store",
+    signal: AbortSignal.timeout(10000),
+  });
+  const payload = await response.json().catch(() => null);
+  if (response.status === 401) throw new TRPCError({ code: "UNAUTHORIZED", message: "SOLVEX admin session is no longer valid." });
+  if (response.status === 403) throw new TRPCError({ code: "FORBIDDEN", message: "Verified owner/admin authority is required." });
+  if (!response.ok) throw new TRPCError({ code: "SERVICE_UNAVAILABLE", message: "SOLVEX admin inquiry service is unavailable." });
+  return payload;
+}
+
 export const appRouter = router({
   system: systemRouter,
+  adminInbox: router({
+    list: adminProcedure.query(({ ctx }) => callAdminInbox(ctx, "")),
+    update: adminProcedure.input(z.object({
+      id: z.string().uuid(),
+      status: z.enum(["NEW", "REVIEWING", "CLOSED", "SPAM"]).optional(),
+      markRead: z.boolean().optional(),
+    })).mutation(({ ctx, input }) => callAdminInbox(ctx, `/${input.id}`, "PATCH", { status: input.status, markRead: input.markRead })),
+  }),
   auth: router({
     me: publicProcedure.query(opts => opts.ctx.user),
     logout: publicProcedure.mutation(async ({ ctx }) => {
