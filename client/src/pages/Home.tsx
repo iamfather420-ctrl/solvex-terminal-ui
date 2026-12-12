@@ -178,7 +178,7 @@ export default function Home() {
         </section>
 
         {sessionError && <p className="status-text status-blocked" role="alert">{sessionError}</p>}
-        {(session?.tenant?.role === "OWNER" || session?.tenant?.role === "ADMIN") && <AdminInquiryInbox />}
+        {session?.tenant?.role === "OWNER" && <AdminInquiryInbox />}
         <SolvexProblemIntake />
         <OperationalExecutionWorkspace authenticated={authenticated} />
         <ProofWorkflowControls authenticated={authenticated} />
