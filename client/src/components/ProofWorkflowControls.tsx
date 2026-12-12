@@ -135,6 +135,10 @@ export function ProofWorkflowControls({ authenticated }: { authenticated: boolea
 
   const stages = Array.isArray(selectedJob?.stages) ? selectedJob.stages : [];
   const hasJob = Boolean(selected?.solution_job_id);
+  const jobStatus = selectedJob?.status ?? selected?.solution_job_status ?? "";
+  // A queued job already has its 21-stage receipt rows, but has not yet been
+  // dispatched. Keep the customer start control available for that exact job.
+  const canStartTrial = Boolean(selected) && (!hasJob || jobStatus === "QUEUED");
 
   return (
     <section className="panel" aria-label="SOLVEX customer candidate trial" style={{ marginTop: 16 }}>
@@ -167,10 +171,10 @@ export function ProofWorkflowControls({ authenticated }: { authenticated: boolea
                     <p className="status-text">Intake: {selected.status}</p>
                   </div>
                 )}
-                {!hasJob && selected && (
+                {canStartTrial && selected && (
                   <div style={{ display: "grid", gap: 8 }}>
-                    <p className="status-text">No candidate job is attached yet. Starting a trial uses the verified tenant session and the problem already persisted for this tenant.</p>
-                    <button className="button button-small" type="button" disabled={starting} onClick={() => void startTrial()}><Play size={13} /> {starting ? "STARTING CUSTOMER TRIAL…" : "START SOLUTION + BOUNDED TEST"}</button>
+                    <p className="status-text">{hasJob ? "A candidate job is queued with its 21 stages initialized. Start dispatches this existing job; it does not create a duplicate." : "No candidate job is attached yet. Starting a trial uses the verified tenant session and the problem already persisted for this tenant."}</p>
+                    <button className="button" type="button" disabled={starting} onClick={() => void startTrial()}><Play size={15} /> {starting ? "STARTING CUSTOMER TRIAL…" : hasJob ? "START BOUNDED TEST" : "START SOLUTION + BOUNDED TEST"}</button>
                   </div>
                 )}
                 {hasJob && (
