@@ -65,6 +65,33 @@ async function readApi(response: Response): Promise<ApiPayload> {
 }
 
 const terminalStates = new Set(["FAILED", "BLOCKED", "REVIEW_REQUIRED", "HUMAN_REVIEW_ACCEPTED", "HUMAN_REVIEW_REJECTED"]);
+const SAFE_TERMINAL_EVIDENCE_KEYS = [
+  "kinetic_execution",
+  "candidate_attached",
+  "kinetic_engine_status",
+  "kinetic_problem_id",
+  "kinetic_job_id",
+  "kinetic_jit_artifact_sha256",
+  "jit_artifact_readback_verified",
+  "jit_artifact_source_bytes",
+  "jit_artifact_source_sha256",
+  "verification_status",
+  "payload_sha256",
+  "bytes",
+  "customer_text_stored_in_evidence",
+] as const;
+
+function terminalEvidenceLines(evidence?: Record<string, unknown>): string[] {
+  if (!evidence || typeof evidence !== "object" || Array.isArray(evidence)) return [];
+  return SAFE_TERMINAL_EVIDENCE_KEYS.flatMap(key => {
+    const value = evidence[key];
+    if (typeof value === "string" || typeof value === "number" || typeof value === "boolean") {
+      return [`  ${key}: ${String(value).slice(0, 240)}`];
+    }
+    return [];
+  });
+}
+
 
 export function ProofWorkflowControls({ authenticated }: { authenticated: boolean }) {
   const [problems, setProblems] = useState<Problem[]>([]);
@@ -227,6 +254,38 @@ export function ProofWorkflowControls({ authenticated }: { authenticated: boolea
                     <p className="status-text">The exact job and every stage state are read back from the enterprise service. A stage is checked off only after its receipt is persisted and returned.</p>
                   </div>
                 )}
+                <section aria-label="Live SOLVEX execution terminal" style={{ border: "1px solid var(--line-strong)", borderRadius: 8, overflow: "hidden", background: "#080d0c", marginTop: 12 }}>
+                  <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 10, padding: "10px 12px", background: "#111a17", borderBottom: "1px solid var(--line)", fontFamily: "ui-monospace, monospace", fontSize: 10, letterSpacing: ".08em" }}>
+                    <span style={{ color: "var(--lime, #c7f36b)" }}>SOLVEX · LIVE EXECUTION TERMINAL</span>
+                    <span style={{ color: selectedJob?.status === "RUNNING" ? "var(--lime, #c7f36b)" : "var(--muted)" }}>{selectedJob?.status ?? "AWAITING JOB"}</span>
+                  </div>
+                  <pre style={{ margin: 0, padding: 14, maxHeight: 340, overflow: "auto", whiteSpace: "pre-wrap", overflowWrap: "anywhere", color: "#d8e5dc", font: "11px/1.75 ui-monospace, SFMono-Regular, Menlo, monospace" }}>
+                    {[
+                      "SOLVEX SERVER-RECORDED EXECUTION STREAM",
+                      "PROVE BEFORE POWER",
+                      selectedJob?.id || selected?.solution_job_id ? `JOB_ID  ${selectedJob?.id ?? selected?.solution_job_id}` : "JOB_ID  awaiting customer trial",
+                      `JOB_STATE  ${selectedJob?.status ?? selected?.solution_job_status ?? "NOT_STARTED"}`,
+                      selectedJob?.source_sha256 ? `CANDIDATE_SHA256  ${selectedJob.source_sha256}` : "CANDIDATE_SHA256  not assigned",
+                      "",
+                      ...stages.flatMap(stage => {
+                        const stamp = stage.recorded_at ? new Date(stage.recorded_at).toISOString() : "not-recorded";
+                        const rows = [`[${stamp}] STAGE ${String(stage.stage_number).padStart(2, "0")} ${stage.stage_name} :: ${stage.status}`];
+                        if (typeof stage.duration_ms === "number") rows.push(`  duration_ms: ${stage.duration_ms}`);
+                        if (stage.source_sha256) rows.push(`  source_sha256: ${stage.source_sha256}`);
+                        if (stage.reason) rows.push(`  reason: ${stage.reason.slice(0, 500)}`);
+                        rows.push(...terminalEvidenceLines(stage.customer_evidence));
+                        return rows;
+                      }),
+                      stages.length ? "" : "Waiting for persisted worker-stage receipts.",
+                      stoppedStage ? `PIPELINE_STOPPED  stage_${stoppedStage.stage_number}  ${stoppedStage.status}` : selectedJob?.status === "RUNNING" ? "PIPELINE  RUNNING · polling authoritative job receipts" : "PIPELINE  no active execution reported",
+                      "RELEASE_AUTHORIZATION  WITHHELD",
+                      "INDEPENDENT_VERIFICATION  separate gate; never inferred from candidate-stage output",
+                    ].join("\\n")}
+                  </pre>
+                  <div style={{ borderTop: "1px solid var(--line)", padding: "8px 12px", color: "var(--muted)", fontSize: 10, lineHeight: 1.5 }}>
+                    Read-only view of tenant-scoped job and persisted stage evidence. It does not expose JIT source, create execution output, or grant release authority.
+                  </div>
+                </section>
                 {stages.length > 0 && (
                   <div style={{ display: "grid", gap: 0, borderTop: "1px solid var(--line)" }}>
                     <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 10, padding: "12px 0" }}>
