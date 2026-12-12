@@ -188,6 +188,9 @@ export default function Home() {
 
         <footer className="uarefake-footer">
           <span><FileCheck2 size={13} /> SOLVEX · INFINITE SPACE SOLUTION ENGINE</span>
+          {import.meta.env.VITE_SOLVEX_GUEST_EXPERIMENT === "true" && (
+            <a href="/guest-preview">GUEST IDENTITY EXPERIMENT</a>
+          )}
           <span>HUMAN ROOT OF TRUST · FAIL-CLOSED BY DEFAULT</span>
         </footer>
       </main>
