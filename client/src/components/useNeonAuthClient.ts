@@ -36,3 +36,15 @@ try {
 export function useNeonAuthClient(): { client: AuthClient | null; error: string } {
   return { client, error: initializationError };
 }
+
+/** End the Neon Auth browser session as well as the separate SOLVEX tenant session. */
+export async function signOutNeonAuthSession(): Promise<void> {
+  if (!client || typeof client.signOut !== "function") {
+    throw new Error("Neon Auth sign-out is unavailable in the loaded client.");
+  }
+  const result = await client.signOut();
+  if (result && typeof result === "object" && "error" in result && result.error) {
+    const error = (result as { error?: { message?: string } }).error;
+    throw new Error(error?.message || "Neon Auth could not end the browser session.");
+  }
+}
