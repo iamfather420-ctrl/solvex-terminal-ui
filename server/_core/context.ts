@@ -35,9 +35,8 @@ export async function authenticateSolvexRequest(req: Request): Promise<User | nu
     signed_token?: string;
   };
   const tenantId = payload.tenant?.tenant_id;
-  (req as Request & { tenantRole?: string | null; tenantUserId?: string }).tenantRole = payload.tenant?.role ?? null;
+  (req as Request & { tenantRole?: string | null }).tenantRole = payload.tenant?.role ?? null;
   const userId = payload.tenant?.user_id ?? payload.user?.id;
-  (req as Request & { tenantUserId?: string }).tenantUserId = userId === undefined ? undefined : String(userId);
   const email = payload.tenant?.email ?? payload.user?.email;
   if (!tenantId || userId === undefined || !email || !payload.signed_token) {
     throw new Error("SOLVEX tenant-session returned HTTP success without the required tenant identity claims");
