@@ -44,7 +44,7 @@ async function callAdminInbox(ctx: { req: { headers: { authorization?: string; c
   const tenantId = ctxTenantId(ctx);
   const secret = process.env.SOLVEX_PUBLIC_INQUIRY_ADMIN_PROXY_SECRET?.trim();
   if (!secret) throw new TRPCError({ code: "SERVICE_UNAVAILABLE", message: "Owner inbox proxy is not configured." });
-  const signedPayload = `${timestamp}\\n${method.toUpperCase()}\\n${endpointPath}\\n${tenantId}\\n${bodyText}`;
+  const signedPayload = `${timestamp}\n${method.toUpperCase()}\n${endpointPath}\n${tenantId}\n${bodyText}`;
   const signature = createHmac("sha256", secret).update(signedPayload).digest("hex");
   const response = await fetch(endpoint, {
     method,
