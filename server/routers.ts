@@ -36,7 +36,7 @@ function ctxTenantId(ctx: { tenantId?: string | null }): string {
   return tenantId;
 }
 
-async function callAdminInbox(ctx: { req: { headers: { authorization?: string; cookie?: string } } }, path: string, method = "GET", body?: unknown) {
+async function callAdminInbox(ctx: { req: { headers: { authorization?: string; cookie?: string } }; tenantId?: string | null }, path: string, method = "GET", body?: unknown) {
   const endpointPath = `/api/admin/public-inquiries${path}`;
   const endpoint = new URL(endpointPath, ADMIN_INBOX_ORIGIN);
   const bodyText = body === undefined ? "" : JSON.stringify(body);
