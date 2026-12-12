@@ -149,6 +149,17 @@ export function ProofWorkflowControls({ authenticated }: { authenticated: boolea
       const payload = await readApi(response);
       setNotice(`Customer trial accepted: ${payload.state || "DISPATCHED"}. Job ${payload.job_id || "created"}. Production release, delivery, and payment remain unauthorized.`);
       await load(true);
+      if (payload.job_id) {
+        const jobResponse = await fetch(`/api/enterprise/solution-jobs/${encodeURIComponent(payload.job_id)}`, {
+          credentials: "include",
+          cache: "no-store",
+        });
+        const jobPayload = await readApi(jobResponse);
+        setJobs(current => ({ ...current, [payload.job_id as string]: jobPayload.job ?? {} }));
+        setProblems(current => current.map(problem => problem.id === selected.id
+          ? { ...problem, solution_job_id: payload.job_id, solution_job_status: jobPayload.job?.status }
+          : problem));
+      }
     } catch (cause) {
       setError(cause instanceof Error ? cause.message : "Customer trial was not confirmed.");
     } finally {
