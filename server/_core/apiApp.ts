@@ -138,54 +138,6 @@ export function createApiApp() {
   app.get("/api/platform/config.js", (_req, res) => res.set("Cache-Control", "no-store").type("application/javascript").send(publicPlatformScript()));
   registerStorageProxy(app);
   registerStorageProxy(app);
-  // Enterprise customer UI bridge: authenticate the browser session here, then use
-  // the server-held service credential for tenant-scoped Kinetic operations.
-  app.get("/api/enterprise/problems", async (req, res) => {
-    res.setHeader("Cache-Control", "no-store");
-    let user;
-    try { user = await authenticateSolvexRequest(req); }
-    catch { return res.status(503).json({ state: "TENANT_SESSION_UNAVAILABLE" }); }
-    if (!user) return res.status(401).json({ state: "AUTHORIZATION_REQUIRED" });
-    try {
-      const problems = await listEnterpriseCustomerProblems(String(user.tenantId ?? ""));
-      return res.status(200).json({ state: "TENANT_SCOPED_READ", count: problems.length, problems });
-    } catch (error) {
-      return res.status(502).json({ state: "ENTERPRISE_PROBLEM_READ_BLOCKED", detail: error instanceof Error ? error.message : "Problem readback failed." });
-    }
-  });
-  app.get("/api/enterprise/solution-jobs/:jobId", async (req, res) => {
-    res.setHeader("Cache-Control", "no-store");
-    let user;
-    try { user = await authenticateSolvexRequest(req); }
-    catch { return res.status(503).json({ state: "TENANT_SESSION_UNAVAILABLE" }); }
-    if (!user) return res.status(401).json({ state: "AUTHORIZATION_REQUIRED" });
-    try {
-      const job = await getEnterpriseCustomerSolutionJob(String(user.tenantId ?? ""), req.params.jobId);
-      return res.status(200).json({ state: "TENANT_SCOPED_SOLUTION_JOB", job });
-    } catch (error) {
-      return res.status(502).json({ state: "SOLUTION_JOB_READBACK_BLOCKED", detail: error instanceof Error ? error.message : "Job readback failed." });
-    }
-  });
-  app.post("/api/enterprise/problems/:problemId/customer-trial", async (req, res) => {
-    res.setHeader("Cache-Control", "no-store");
-    let user;
-    try { user = await authenticateSolvexRequest(req); }
-    catch { return res.status(503).json({ state: "TENANT_SESSION_UNAVAILABLE" }); }
-    if (!user) return res.status(401).json({ state: "AUTHORIZATION_REQUIRED" });
-    const userId = (req as Request & { tenantUserId?: string }).tenantUserId;
-    if (!userId) return res.status(401).json({ state: "VERIFIED_TENANT_USER_REQUIRED" });
-    try {
-      const result = await startEnterpriseCustomerTrial({
-        problemId: req.params.problemId,
-        tenantId: String(user.tenantId ?? ""),
-        userId,
-      });
-      return res.status(200).json(result);
-    } catch (error) {
-      return res.status(502).json({ state: "CUSTOMER_TRIAL_NOT_CONFIRMED", detail: error instanceof Error ? error.message : "Customer trial dispatch failed." });
-    }
-  });
-
   app.get("/api/terminal/stream/:id", async (req, res) => {
     let user: Awaited<ReturnType<typeof authenticate>>;
     try { user = await authenticate(req); } catch { return res.status(401).end(); }
