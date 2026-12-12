@@ -1,10 +1,10 @@
 
 import { systemRouter } from "./_core/systemRouter";
-import { ownerAdminProcedure, protectedProcedure, publicProcedure, router } from "./_core/trpc";
+import { adminProcedure, protectedProcedure, publicProcedure, router } from "./_core/trpc";
 import { TRPCError } from "@trpc/server";
 import { z } from "zod";
 import { nanoid } from "nanoid";
-import { createHash } from "node:crypto";
+import { createHash, createHmac } from "node:crypto";
 import * as db from "./db";
 import { executeSolvexJitArtifact, retrieveSolvexJitArtifact, listEnterpriseCustomerProblems, type SolvexJitArtifact } from "./solvexAdapter";
 import { requiresApproval, requestCommand, executeApprovedCommand, interruptCommand, pauseSession, resumeSession, takeSessionControl, handBackSessionControl, stopSession, runnerStatus } from "./terminal";
@@ -30,16 +30,32 @@ function adminSessionToken(ctx: { req: { headers: { authorization?: string; cook
   return token;
 }
 
+function ctxTenantId(ctx: { tenantId?: string | null }): string {
+  const tenantId = ctx.tenantId ?? "";
+  if (!tenantId) throw new TRPCError({ code: "FORBIDDEN", message: "A verified SOLVEX tenant is required." });
+  return tenantId;
+}
+
 async function callAdminInbox(ctx: { req: { headers: { authorization?: string; cookie?: string } } }, path: string, method = "GET", body?: unknown) {
-  const endpoint = new URL(`/api/admin/public-inquiries${path}`, ADMIN_INBOX_ORIGIN);
+  const endpointPath = `/api/admin/public-inquiries${path}`;
+  const endpoint = new URL(endpointPath, ADMIN_INBOX_ORIGIN);
+  const bodyText = body === undefined ? "" : JSON.stringify(body);
+  const timestamp = Math.floor(Date.now() / 1000).toString();
+  const tenantId = ctxTenantId(ctx);
+  const secret = process.env.SOLVEX_PUBLIC_INQUIRY_ADMIN_PROXY_SECRET?.trim();
+  if (!secret) throw new TRPCError({ code: "SERVICE_UNAVAILABLE", message: "Owner inbox proxy is not configured." });
+  const signedPayload = `${timestamp}\\n${method.toUpperCase()}\\n${endpointPath}\\n${tenantId}\\n${bodyText}`;
+  const signature = createHmac("sha256", secret).update(signedPayload).digest("hex");
   const response = await fetch(endpoint, {
     method,
     headers: {
       authorization: `Bearer ${adminSessionToken(ctx)}`,
+      "x-solvex-admin-timestamp": timestamp,
+      "x-solvex-admin-signature": signature,
       accept: "application/json",
       ...(body === undefined ? {} : { "content-type": "application/json" }),
     },
-    ...(body === undefined ? {} : { body: JSON.stringify(body) }),
+    ...(body === undefined ? {} : { body: bodyText }),
     cache: "no-store",
     signal: AbortSignal.timeout(10000),
   });
@@ -53,8 +69,8 @@ async function callAdminInbox(ctx: { req: { headers: { authorization?: string; c
 export const appRouter = router({
   system: systemRouter,
   adminInbox: router({
-    list: ownerAdminProcedure.query(({ ctx }) => callAdminInbox(ctx, "")),
-    update: ownerAdminProcedure.input(z.object({
+    list: adminProcedure.query(({ ctx }) => callAdminInbox(ctx, "")),
+    update: adminProcedure.input(z.object({
       id: z.string().uuid(),
       status: z.enum(["NEW", "REVIEWING", "CLOSED", "SPAM"]).optional(),
       markRead: z.boolean().optional(),
