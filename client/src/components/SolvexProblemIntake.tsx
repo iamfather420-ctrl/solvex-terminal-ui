@@ -1,5 +1,6 @@
 import { useEffect, useState, type FormEvent } from "react";
 import { AlertTriangle, ArrowUpRight, LockKeyhole, RefreshCw, ShieldCheck } from "lucide-react";
+import { signOutNeonAuthSession } from "./useNeonAuthClient";
 
 type TenantSession = {
   user?: { email?: string };
@@ -333,7 +334,11 @@ export function SolvexProblemIntake() {
           </div>
         )}
 
-        {session && <a className="terminal-signout-link" href="/api/logout">End enterprise session</a>}
+        {session && <button className="terminal-signout-link" type="button" onClick={async () => {
+          try { await signOutNeonAuthSession(); }
+          catch (error) { console.error("[SOLVEX sign-out] Neon Auth session could not be ended", error); }
+          window.location.assign("/api/logout");
+        }}>End enterprise session</button>}
         {error && <p className="status-text status-blocked" role="alert" style={{ marginTop: 12 }}>{error}</p>}
         {notice && <p className="status-text status-configured" role="status" style={{ marginTop: 12 }}>{notice}</p>}
       </div>
