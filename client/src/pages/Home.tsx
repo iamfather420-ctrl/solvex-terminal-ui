@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { CheckCircle2, CircleDot, FileCheck2, LockKeyhole, LogOut, ShieldCheck, Workflow } from "lucide-react";
+import { CheckCircle2, CircleDot, FileCheck2, LockKeyhole, LogOut, ShieldCheck, UserRound, Workflow } from "lucide-react";
 import { startLogin } from "@/const";
 import { SolvexProblemIntake } from "@/components/SolvexProblemIntake";
 import { ProofStatusPanel } from "@/components/ProofStatusPanel";
@@ -131,6 +131,15 @@ export default function Home() {
               <LockKeyhole size={14} /> Sign in
             </button>
           )}
+          {import.meta.env.VITE_SOLVEX_GUEST_EXPERIMENT === "true" && (
+            <button
+              className="uarefake-header-button uarefake-header-guest"
+              type="button"
+              onClick={() => window.location.assign("/guest-preview")}
+            >
+              <UserRound size={14} /> Enter as guest
+            </button>
+          )}
         </div>
       </header>
 
@@ -224,9 +233,6 @@ export default function Home() {
 
         <footer className="uarefake-footer">
           <span><FileCheck2 size={13} /> SOLVEX · INFINITE SPACE SOLUTION ENGINE</span>
-          {import.meta.env.VITE_SOLVEX_GUEST_EXPERIMENT === "true" && (
-            <a href="/guest-preview">GUEST IDENTITY EXPERIMENT</a>
-          )}
           <span>HUMAN ROOT OF TRUST · FAIL-CLOSED BY DEFAULT</span>
         </footer>
       </main>
