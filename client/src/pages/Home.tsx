@@ -4,6 +4,7 @@ import { startLogin } from "@/const";
 import { SolvexProblemIntake } from "@/components/SolvexProblemIntake";
 import { ProofStatusPanel } from "@/components/ProofStatusPanel";
 import { ProofWorkflowControls } from "@/components/ProofWorkflowControls";
+import { AdminInquiryInbox } from "@/components/AdminInquiryInbox";
 
 type TenantSession = {
   user?: { email?: string };
@@ -149,6 +150,7 @@ export default function Home() {
         </section>
 
         {sessionError && <p className="status-text status-blocked" role="alert">{sessionError}</p>}
+        {(session?.tenant?.role === "OWNER" || session?.tenant?.role === "ADMIN") && <AdminInquiryInbox />}
         <SolvexProblemIntake />
         <ProofWorkflowControls authenticated={authenticated} />
         <ProofStatusPanel />
