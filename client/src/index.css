@@ -233,3 +233,40 @@ button:disabled { cursor: not-allowed; opacity: .48; }
 .workspace-disclosure pre { white-space: pre-wrap; overflow-wrap: anywhere; color: var(--text); font: 10px/1.55 'IBM Plex Mono', monospace; margin: 10px 0 0; }
 @media (max-width: 900px) { .workspace-grid-four { grid-template-columns: repeat(2, minmax(0, 1fr)); } .workspace-form { grid-template-columns: 1fr; } .workspace-form textarea { grid-column: auto; } }
 @media (max-width: 560px) { .workspace-grid-four { grid-template-columns: 1fr; } .operational-workspace .panel-topline { align-items: flex-start; flex-wrap: wrap; } .operational-workspace .panel-topline > .button { margin-left: 0; } }
+
+
+/* Transparent glass surfaces: keep the moving SOLVEX background visible through UI panels. */
+.uarefake-header {
+  background: rgba(9, 14, 13, .66);
+}
+.uarefake-shell .panel,
+.uarefake-shell .terminal-lifecycle {
+  background: linear-gradient(145deg, rgba(26, 34, 32, .52), rgba(18, 24, 23, .42));
+  backdrop-filter: blur(5px);
+}
+.uarefake-shell .terminal-status {
+  background: rgba(19, 28, 24, .42);
+  backdrop-filter: blur(3px);
+}
+.uarefake-shell .terminal-tenant-card,
+.uarefake-shell .admin-inquiry-card,
+.uarefake-shell .operational-workspace .workspace-disclosure {
+  background: rgba(9, 14, 13, .38);
+  backdrop-filter: blur(3px);
+}
+.uarefake-shell .admin-inquiry-inbox {
+  background: linear-gradient(135deg, rgba(199, 243, 107, .035), rgba(18, 24, 23, .46));
+  backdrop-filter: blur(4px);
+}
+.uarefake-shell .terminal-intake-form input,
+.uarefake-shell .terminal-intake-form textarea,
+.uarefake-shell .workspace-field select,
+.uarefake-shell .workspace-form input,
+.uarefake-shell .workspace-form select,
+.uarefake-shell .workspace-form textarea {
+  background: rgba(7, 12, 10, .48);
+}
+.uarefake-shell .terminal-boundary-note,
+.uarefake-shell .terminal-readiness-note {
+  background: rgba(18, 24, 20, .34);
+}
