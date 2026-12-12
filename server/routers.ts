@@ -18,7 +18,7 @@ const statusCatalog = {
   openai: { state: process.env.OPENAI_API_KEY ? "configured" : "waiting", label: "OpenAI API agent", detail: process.env.OPENAI_API_KEY ? "Server-side API credential is available." : "Set an OpenAI API secret to enable the standalone agent path." },
 } as const;
 
-const ADMIN_INBOX_ORIGIN = (process.env.SOLVEX_AUTH_ORIGIN || "https://solvex-kinetic-120-clone.onrender.com").replace(/\/+$/, "");
+const ADMIN_INBOX_ORIGIN = process.env.SOLVEX_AUTH_ORIGIN || "https://solvex-kinetic-120-clone.onrender.com";
 
 function adminSessionToken(ctx: { req: { headers: { authorization?: string; cookie?: string } } }): string {
   const authorization = ctx.req.headers.authorization ?? "";
@@ -31,7 +31,8 @@ function adminSessionToken(ctx: { req: { headers: { authorization?: string; cook
 }
 
 async function callAdminInbox(ctx: { req: { headers: { authorization?: string; cookie?: string } } }, path: string, method = "GET", body?: unknown) {
-  const response = await fetch(`${ADMIN_INBOX_ORIGIN}/api/admin/public-inquiries${path}`, {
+  const endpoint = new URL(`/api/admin/public-inquiries${path}`, ADMIN_INBOX_ORIGIN);
+  const response = await fetch(endpoint, {
     method,
     headers: {
       authorization: `Bearer ${adminSessionToken(ctx)}`,
