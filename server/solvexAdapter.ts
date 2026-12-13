@@ -130,7 +130,18 @@ export async function retrieveSolvexJitArtifact(input: SolvexProblemInput): Prom
   proofTerminal: Record<string, unknown>;
   independentVerifier: Record<string, unknown>;
 }> {
-  const body = await request("/kinetic/solve", { method: "POST", body: JSON.stringify(input) });
+  const tenantId = input.tenantId?.trim() ?? "";
+  if (!/^[A-Za-z0-9:_-]{1,80}$/.test(tenantId)) {
+    throw new SolvexAdapterError("Verified tenant identity is required for JIT generation.");
+  }
+  const body = await request("/kinetic/internal/solve-node-free", {
+    method: "POST",
+    headers: {
+      authorization: `Bearer ${executionToken()}`,
+      "x-solvex-tenant-id": tenantId,
+    },
+    body: JSON.stringify({ ...input, tenantId }),
+  });
   const object = (value: unknown): Record<string, unknown> =>
     value && typeof value === "object" && !Array.isArray(value) ? value as Record<string, unknown> : {};
   const status = typeof body.status === "string" ? body.status : "UNKNOWN";
@@ -144,12 +155,40 @@ export async function retrieveSolvexJitArtifact(input: SolvexProblemInput): Prom
   };
 }
 
-/** Exact-artifact execution only. The Full-Build route recomputes the digest. */
+/** Execute only the exact tenant-scoped validator artifact already retrieved and digest-checked by the terminal server. */
 export async function executeSolvexJitArtifact(input: { artifact: SolvexJitArtifact; record: Record<string, unknown> }): Promise<Record<string, unknown>> {
-  void input;
-  throw new SolvexAdapterError(
-    "EXACT_ARTIFACT_EXECUTION_UNAVAILABLE: the existing Kinetic service does not expose /kinetic/jit/execute; /kinetic/execute regenerates a solution and cannot be used as exact-artifact execution.",
-  );
+  const { artifact, record } = input;
+  if (artifact.productionAuthorized !== false ||
+      !/^JIT-[A-Za-z0-9_-]{1,80}$/.test(artifact.artifactId) ||
+      !/^PRB-[a-f0-9]{24}$/.test(artifact.problemId) ||
+      !/^[a-f0-9]{64}$/.test(artifact.sha256) ||
+      typeof artifact.source !== "string" || !artifact.source ||
+      sha256(artifact.source) !== artifact.sha256) {
+    throw new SolvexAdapterError("Exact JIT artifact failed identity, authorization, or SHA-256 validation.");
+  }
+  if (!record || typeof record !== "object" || Array.isArray(record) || Object.keys(record).length < 1 || Object.keys(record).length > 40) {
+    throw new SolvexAdapterError("Exact JIT validator record must contain 1–40 bounded fields.");
+  }
+  const body = await request("/kinetic/jit/execute", {
+    method: "POST",
+    headers: { authorization: `Bearer ${executionToken()}` },
+    body: JSON.stringify({ source: artifact.source, expectedSha256: artifact.sha256, record }),
+  });
+  const outcome = body.testOutcome;
+  const expectedResult = outcome === "PASS" ? "ACCEPTED" : outcome === "FAIL" ? "REJECTED" : "";
+  if (body.state !== "EXECUTED" ||
+      body.testType !== "GENERATED_VALIDATOR_CONTRACT" ||
+      body.artifactSha256 !== artifact.sha256 ||
+      body.result !== expectedResult || !expectedResult ||
+      body.executionBoundary !== "IN_PROCESS_RESTRICTED_TEMPLATE_VM" ||
+      body.factualVerification !== "UNVERIFIED" ||
+      body.independentVerification !== "UNVERIFIED" ||
+      body.productionAuthorized !== false ||
+      body.delivery !== "BLOCKED" ||
+      !Array.isArray(body.missing) || body.missing.some(item => typeof item !== "string")) {
+    throw new SolvexAdapterError("Kinetic did not return a valid exact-artifact, fail-closed execution receipt.");
+  }
+  return body;
 }
 
 /** Invokes the real Kinetic execution/verification path and binds its generated artifact digest. */
