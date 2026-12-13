@@ -123,7 +123,7 @@ export async function listEnterpriseCustomerProblems(tenantId: string): Promise<
 
 /** Generation/retrieval only. It does not authorize production or publish anything. */
 /** JIT generation is owned by the signed enterprise worker, never by the terminal service. */
-export async function retrieveSolvexJitArtifact(_input: SolvexProblemInput): Promise<{ artifact: SolvexJitArtifact; engine: Record<string, unknown> }> {
+export async function retrieveSolvexJitArtifact(_input: SolvexProblemInput): Promise<{ artifact: SolvexJitArtifact; engine: Record<string, unknown>; status: string }> {
   throw new SolvexAdapterError(
     "SIGNED_ENTERPRISE_WORKER_DISPATCH_REQUIRED: JIT generation must run through the tenant-scoped enterprise worker; the terminal does not hold Kinetic execution credentials.",
   );
