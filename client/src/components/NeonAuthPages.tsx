@@ -16,7 +16,8 @@ type AuthExtension = {
   };
   organization: {
     list(): Promise<unknown>;
-    create(input: { name: string; slug: string; keepCurrentActiveOrganization: boolean }): Promise<unknown>;
+    create(input: { name: string; slug: string }): Promise<unknown>;
+    setActive(input: { organizationId: string }): Promise<unknown>;
   };
   emailOtp: {
     sendVerificationOtp(input: { email: string; type: "sign-in" | "email-verification" }): Promise<unknown>;
@@ -25,6 +26,7 @@ type AuthExtension = {
   };
   signIn: {
     social(input: { provider: "google"; callbackURL: string; prompt?: "select_account" }): Promise<{ data?: unknown; error?: { message?: string } | null }>;
+    emailOtp(input: { email: string; otp: string }): Promise<unknown>;
   };
   signUp: {
     email(input: { email: string; password: string; name: string }): Promise<{ data?: { user?: { id: string; email: string; emailVerified?: boolean }; token?: string | null } | null; error?: { message?: string } | null }>;
@@ -64,6 +66,7 @@ export function NeonAuthPages() {
   const [confirmPassword, setConfirmPassword] = useState("");
   const [otp, setOtp] = useState("");
   const [needsVerification, setNeedsVerification] = useState(false);
+  const [signInCodeRequested, setSignInCodeRequested] = useState(false);
   const [client, setClient] = useState<OAuthClientInfo | null>(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
@@ -77,40 +80,49 @@ export function NeonAuthPages() {
   // A stale callback marker can survive in the address bar after Google sign-in.
   // Only resume when Neon actually returned OAuth callback parameters; a marker
   // by itself must never authorize a pre-existing session to enter the workspace.
-  const isAuthCallback = params.get("solvex_auth_callback") === "1";
+  const hasNeonOAuthContinuation = params.has("sig") && params.has("ba_param");
+  const hasExplicitOAuthCallback = params.get("solvex_auth_callback") === "1" &&
+    (params.has("code") || params.has("state") || hasNeonOAuthContinuation);
+  const isAuthCallback = hasExplicitOAuthCallback || hasNeonOAuthContinuation;
+  const forceInteractiveAuth = !isAuthCallback && /(^|\s)(login|create)(\s|$)/i.test(params.get("prompt") ?? "");
   // Google OAuth credentials are now configured in the production Neon Auth
   // branch, so expose Google sign-in in both sign-in and sign-up modes.
   const googleSignInEnabled = true;
   // Email verification is required by the production Neon Auth configuration.
   const canSendVerificationOtp = typeof auth?.emailOtp?.sendVerificationOtp === "function";
+  const canSignInWithOtp = typeof auth?.signIn?.emailOtp === "function" && canSendVerificationOtp;
   const canVerifyEmail = typeof auth?.emailOtp?.verifyEmail === "function";
   const canResetPasswordOtp = typeof auth?.forgetPassword?.emailOtp === "function" &&
     typeof auth?.emailOtp?.resetPassword === "function";
 
   const ensureOrganization = async () => {
     if (!auth) throw new Error("Authentication service is still loading.");
-    if (typeof auth.organization?.list !== "function" || typeof auth.organization?.create !== "function") {
-      throw new Error("The Neon Auth organization plugin is unavailable. Refresh the page or contact the SOLVEX administrator.");
+    if (typeof auth.organization?.list !== "function" ||
+        typeof auth.organization?.create !== "function" ||
+        typeof auth.organization?.setActive !== "function") {
+      throw new Error("The Neon Auth organization plugin is unavailable. Refresh and retry; tenant access remains closed.");
     }
     const organizations = unwrapAuthResult<unknown>(await auth.organization.list());
     if (!Array.isArray(organizations)) throw new Error("Neon Auth returned an invalid organization list.");
-    if (organizations.length > 1) throw new Error("This MVP requires one active SolveX organization per login. Ask an organization administrator to resolve multiple memberships.");
-    if (organizations.length === 1) return;
-    const workspaceName = organizationName.trim();
-    if (!workspaceName) throw new Error("Enter your business workspace name to finish setting up tenant access.");
-    const slugBase = workspaceName.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-+|-+$/g, "").slice(0, 40) || "solvex-workspace";
-    const created = unwrapAuthResult<{ id?: string }>(await auth.organization.create({
-      name: workspaceName,
-      slug: slugBase + "-" + crypto.randomUUID().slice(0, 8),
-      keepCurrentActiveOrganization: true,
-    }));
-    if (!created?.id) throw new Error("Neon Auth did not confirm the new organization identifier.");
+    if (organizations.length > 1) throw new Error("This account has multiple workspaces. Select or resolve the correct workspace before entering SOLVEX.");
+    let organization = organizations[0] as { id?: string } | undefined;
+    if (!organization) {
+      const workspaceName = organizationName.trim();
+      if (!workspaceName) throw new Error("Enter your business workspace name to finish setting up tenant access.");
+      const slugBase = workspaceName.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-+|-+$/g, "").slice(0, 40) || "solvex-workspace";
+      organization = unwrapAuthResult<{ id?: string }>(await auth.organization.create({
+        name: workspaceName,
+        slug: slugBase + "-" + crypto.randomUUID().slice(0, 8),
+      }));
+    }
+    if (!organization?.id) throw new Error("Neon Auth did not confirm the workspace identifier.");
+    unwrapAuthResult(await auth.organization.setActive({ organizationId: organization.id }));
   };
 
   const continueSolveXAuthorization = async () => {
     if (!auth) throw new Error("Authentication service is still loading. Retry in a moment.");
     await ensureOrganization();
-    if (hasOAuthRequest) {
+    if (hasOAuthRequest || hasNeonOAuthContinuation) {
       const continued = await auth.oauth2.continue({ selected: true });
       if (continued.error) throw new Error("This authorization request expired. Start again from SolveX.");
     } else {
@@ -147,7 +159,7 @@ export function NeonAuthPages() {
     };
     // Resume only an explicit OAuth request or the callback from a Google
     // sign-in initiated on this page. Direct visits always show the sign-in form.
-    if (!isConsent && (hasOAuthRequest || isAuthCallback)) void resume();
+    if (!isConsent && !forceInteractiveAuth && (hasOAuthRequest || isAuthCallback)) void resume();
     if (isConsent && auth) {
       const clientId = params.get("client_id") ?? "";
       if (!clientId) {
@@ -253,6 +265,39 @@ export function NeonAuthPages() {
       setError(/already exists|already registered|email.*taken/i.test(message)
         ? "An account already exists for this email. Switch to Sign in instead."
         : message);
+    } finally { setBusy(false); }
+  };
+
+  const sendSignInCode = async () => {
+    if (!auth) return;
+    setBusy(true); setError(""); setNotice("");
+    try {
+      if (typeof auth.emailOtp?.sendVerificationOtp !== "function") {
+        throw new Error("Email sign-in codes are unavailable in this authentication client.");
+      }
+      unwrapAuthResult(await auth.emailOtp.sendVerificationOtp({ email: email.trim(), type: "sign-in" }));
+      setSignInCodeRequested(true);
+      setOtp("");
+      setNotice("A one-time sign-in code has been sent. Enter the newest code from your inbox.");
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Could not send a sign-in code.");
+    } finally { setBusy(false); }
+  };
+
+  const verifySignInOtp = async (event: React.FormEvent) => {
+    event.preventDefault();
+    if (!auth) { setError("Authentication service is still loading."); return; }
+    setBusy(true); setError(""); setNotice("");
+    try {
+      if (typeof auth.signIn?.emailOtp !== "function") {
+        throw new Error("Email-code sign-in is unavailable in this authentication client.");
+      }
+      unwrapAuthResult(await auth.signIn.emailOtp({ email: email.trim(), otp: otp.trim() }));
+      setSignInCodeRequested(false);
+      setOtp("");
+      await continueSolveXAuthorization();
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Email-code sign-in failed.");
     } finally { setBusy(false); }
   };
 
@@ -428,6 +473,19 @@ export function NeonAuthPages() {
             )}
             {mode === "sign-in" && !recoveryMode && (
               <>
+                {canSignInWithOtp && (
+                  <>
+                    <button type="button" onClick={sendSignInCode} disabled={busy || !email.trim()} className="mt-4 w-full text-sm text-cyan-300 underline disabled:opacity-40">Email me a sign-in code</button>
+                    {signInCodeRequested && (
+                      <form onSubmit={verifySignInOtp} className="mt-4 space-y-3 border-t border-slate-800 pt-4">
+                        <label className="block text-sm text-slate-300">Email sign-in code
+                          <input inputMode="numeric" autoComplete="one-time-code" required value={otp} onChange={e=>setOtp(e.target.value)} className="mt-1 w-full rounded-lg border border-slate-700 bg-slate-950 p-3 text-white" />
+                        </label>
+                        <button disabled={busy} className="w-full rounded-lg border border-cyan-700 px-4 py-3 font-semibold text-cyan-200 disabled:opacity-50">{busy ? "Verifying…" : "Sign in with email code"}</button>
+                      </form>
+                    )}
+                  </>
+                )}
                 {needsVerification && canVerifyEmail && (
                   <form onSubmit={verifySignInCode} className="mt-5 space-y-3 border-t border-slate-800 pt-5">
                     <label className="block text-sm text-slate-300">Email verification code

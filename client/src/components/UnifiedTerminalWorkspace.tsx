@@ -1,18 +1,20 @@
 import { useState } from "react";
-import { FileCheck2, Play, TerminalSquare, Workflow } from "lucide-react";
+import { FileCheck2, Play, ShieldCheck, TerminalSquare, Workflow } from "lucide-react";
+import { SolvexReviewGate } from "@/components/SolvexReviewGate";
 import { SolvexProblemIntake } from "@/components/SolvexProblemIntake";
 import { ProofStatusPanel } from "@/components/ProofStatusPanel";
 import { ProofWorkflowControls } from "@/components/ProofWorkflowControls";
 import { AdminInquiryInbox } from "@/components/AdminInquiryInbox";
 import { OperationalExecutionWorkspace } from "@/components/OperationalExecutionWorkspace";
 
-type TabId = "intake" | "operations" | "terminal" | "evidence";
+type TabId = "intake" | "operations" | "terminal" | "evidence" | "review";
 
 const tabs: { id: TabId; label: string; icon: typeof TerminalSquare }[] = [
   { id: "intake", label: "PROBLEM INTAKE", icon: FileCheck2 },
   { id: "operations", label: "WORKSPACE", icon: Workflow },
   { id: "terminal", label: "LIVE TERMINAL", icon: TerminalSquare },
   { id: "evidence", label: "EVIDENCE", icon: Play },
+  { id: "review", label: "REVIEW GATE", icon: ShieldCheck },
 ];
 
 export function UnifiedTerminalWorkspace({
@@ -22,6 +24,10 @@ export function UnifiedTerminalWorkspace({
   authenticated: boolean;
   role?: string;
 }) {
+  const visibleTabs = authenticated && ["OWNER", "ADMIN"].includes(String(role ?? "").toUpperCase())
+    ? tabs
+    : tabs.filter(tab => tab.id !== "review");
+
   const [activeTab, setActiveTab] = useState<TabId>(() => {
     const path = window.location.pathname;
     if (path === "/intake" || new URLSearchParams(window.location.search).get("tab") === "intake") return "intake";
@@ -50,7 +56,7 @@ export function UnifiedTerminalWorkspace({
           borderBottom: "1px solid var(--line)",
         }}
       >
-        {tabs.map(({ id, label, icon: Icon }) => {
+        {visibleTabs.map(({ id, label, icon: Icon }) => {
           const selected = activeTab === id;
           return (
             <button
@@ -97,6 +103,7 @@ export function UnifiedTerminalWorkspace({
           <ProofWorkflowControls authenticated={authenticated} />
         )}
         {activeTab === "evidence" && <ProofStatusPanel />}
+        {activeTab === "review" && <SolvexReviewGate authenticated={authenticated} role={role} />}
       </div>
       <div className="terminal-boundary-note" style={{ margin: "0 12px 12px" }}>
         <span>CAPABILITY ≠ AUTHORITY ≠ AUTHORIZATION ≠ EXECUTION</span>

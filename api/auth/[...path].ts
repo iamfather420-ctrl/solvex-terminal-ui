@@ -58,8 +58,16 @@ export default async function authPath(req: GatewayRequest, res: GatewayResponse
     }
     headers.set("x-forwarded-host", host);
     headers.set("x-forwarded-proto", "https");
+    let body: BodyInit | undefined;
+    if (!["GET", "HEAD"].includes(req.method.toUpperCase()) && req.body != null) {
+      body = typeof req.body === "string"
+        ? req.body
+        : Buffer.isBuffer(req.body)
+          ? req.body.toString("utf8")
+          : JSON.stringify(req.body);
+    }
     const upstream = await fetch(new URL(path + incoming.search, UPSTREAM), {
-      method: req.method, headers, redirect: "manual", cache: "no-store", signal: AbortSignal.timeout(65_000),
+      method: req.method, headers, body, redirect: "manual", cache: "no-store", signal: AbortSignal.timeout(65_000),
     });
     const location = upstream.headers.get("location");
     if (location) {
@@ -73,6 +81,10 @@ export default async function authPath(req: GatewayRequest, res: GatewayResponse
     const getSetCookie = (upstream.headers as Headers & { getSetCookie?: () => string[] }).getSetCookie;
     const cookies = getSetCookie?.call(upstream.headers);
     if (cookies?.length) res.setHeader("set-cookie", cookies);
+    else {
+      const combined = upstream.headers.get("set-cookie");
+      if (combined) res.setHeader("set-cookie", combined.split(/,(?=\s*[A-Za-z0-9!#$%&'*+.^_|~-]+=)/));
+    }
     if (!upstream.headers.has("cache-control")) res.setHeader("cache-control", "no-store");
     const type = upstream.headers.get("content-type");
     if (type) res.setHeader("content-type", type);
