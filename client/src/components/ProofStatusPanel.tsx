@@ -88,11 +88,17 @@ export function ProofStatusPanel() {
             credentials: "include", cache: "no-store",
           }),
         ]);
-        const jobBody = jobResponse.ok ? await jobResponse.json() as JobResponse & {
+        const jobBody: JobResponse & {
           publication_authorized?: boolean;
           delivery_authorized?: boolean;
           production_deployment_authorized?: boolean;
-        } : { state: `JOB_READ_FAILED_HTTP_${jobResponse.status}` };
+        } = jobResponse.ok
+          ? await jobResponse.json() as JobResponse & {
+              publication_authorized?: boolean;
+              delivery_authorized?: boolean;
+              production_deployment_authorized?: boolean;
+            }
+          : { state: `JOB_READ_FAILED_HTTP_${jobResponse.status}` };
         nextJobs[problem.id] = {
           ...jobBody,
           publication_authorization: authorizationLabel(jobBody.publication_authorized ?? jobBody.publication_authorization, "NOT_GRANTED"),
