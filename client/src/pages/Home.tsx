@@ -127,7 +127,7 @@ export default function Home() {
               <LockKeyhole size={14} /> Sign in
             </button>
           )}
-          {import.meta.env.VITE_SOLVEX_GUEST_EXPERIMENT === "true" && (
+          {true && (
             <button
               className="uarefake-header-button uarefake-header-primary uarefake-header-guest"
               type="button"
