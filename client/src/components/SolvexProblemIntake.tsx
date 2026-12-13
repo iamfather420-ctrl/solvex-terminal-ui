@@ -235,7 +235,8 @@ export function SolvexProblemIntake() {
     }
   };
 
-  const role = session?.tenant?.role?.toUpperCase() ?? "";  const canSubmit = Boolean(session && ready && ["OWNER", "ADMIN", "CUSTOMER", "VERIFIER"].includes(role));
+  const role = session?.tenant?.role?.toUpperCase() ?? "";
+  const canSubmit = Boolean(session && ready && ["OWNER", "ADMIN", "CUSTOMER", "VERIFIER"].includes(role));
 
   return (
     <section className="panel solvex-intake-panel" id="solvex-intake" style={{ marginBottom: 22 }}>
