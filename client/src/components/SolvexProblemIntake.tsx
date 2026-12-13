@@ -96,13 +96,17 @@ export function SolvexProblemIntake() {
         credentials: "include",
         cache: "no-store",
       });
-      const readyBody = await readJson<{ status?: string; detail?: string; message?: string }>(readyResponse);
-      const isReady = readyResponse.ok && readyBody.status === "ready";
+      const readyBody = await readJson<{ status?: string; detail?: string; message?: string; intake?: { status?: string; reason?: string } }>(readyResponse);
+      // Intake requires durable tenant persistence, not a healthy execution worker.
+      // The overall readiness endpoint may be 503 while the independent intake gate is ready.
+      const isReady = readyBody.intake?.status === "ready";
       setReady(isReady);
       setReadinessDetail(
         isReady
-          ? "Tenant-scoped persistence is ready."
-          : readyBody.detail || readyBody.message || `Persistence readiness is blocked (HTTP ${readyResponse.status}).`,
+          ? "Tenant-scoped problem intake persistence is ready."
+          : readyBody.intake?.reason
+            ? `Tenant-scoped intake persistence is blocked (${readyBody.intake.reason}).`
+            : readyBody.detail || readyBody.message || `Intake persistence readiness could not be confirmed (HTTP ${readyResponse.status}).`,
       );
 
       const listResponse = await fetch("/api/enterprise/problems?limit=20", {
