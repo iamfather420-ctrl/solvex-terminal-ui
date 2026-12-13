@@ -109,6 +109,14 @@ export default function Home() {
           </span>
         </a>
         <div className="uarefake-header-right">
+          <a
+            className="uarefake-header-button hidden sm:inline-flex"
+            href="https://uarefake.com"
+            target="_blank"
+            rel="noopener noreferrer"
+          >
+            Public Storefront
+          </a>
           <span className={`uarefake-session ${authenticated ? "is-verified" : "is-observer"}`}>
             <span className="uarefake-session-dot" />
             {sessionLoading ? "CHECKING SESSION" : authenticated ? "TENANT VERIFIED" : "OBSERVER"}
