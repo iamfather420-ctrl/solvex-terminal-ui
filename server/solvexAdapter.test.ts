@@ -56,10 +56,12 @@ describe("SOLVEX Kinetic adapter", () => {
 
   it("fails closed when the existing engine does not return a complete artifact", async () => {
     process.env.SOLVEX_KINETIC_URL = "https://kinetic.example";
+    process.env.SOLVEX_EXECUTION_TOKEN = "test-execution-token";
     vi.stubGlobal("fetch", vi.fn(async () => responseFor({ universalEngine: { problemId: "PRB-aaaaaaaaaaaaaaaaaaaaaaaa" } })));
 
-    await expect(retrieveSolvexJitArtifact({ title: "Test", description: "A bounded enterprise test problem" }))
-      .rejects.toThrow("complete hash-valid JIT artifact");
+    await expect(retrieveSolvexJitArtifact({
+      title: "Test", description: "A bounded enterprise test problem", tenantId: "tenant:customer-1",
+    })).rejects.toThrow("complete hash-valid JIT artifact");
   });
 
   it("executes the exact digest-bound JIT artifact through Kinetic without regenerating a solution", async () => {
