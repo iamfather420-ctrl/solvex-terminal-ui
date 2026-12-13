@@ -30,15 +30,11 @@ export function OperationalExecutionWorkspace({ authenticated }: { authenticated
 
   const [criterionText, setCriterionText] = useState("");
   const [testMethod, setTestMethod] = useState("");
-  const [recordText, setRecordText] = useState('{"input":"controlled test"}');
-  const [artifactDigest, setArtifactDigest] = useState("");
   const [notice, setNotice] = useState("");
   const [error, setError] = useState("");
 
   const addCriterion = trpc.proof.criteria.add.useMutation({ onSuccess: async () => { setCriterionText(""); setTestMethod(""); await criteriaQuery.refetch(); setNotice("Acceptance criterion recorded."); }, onError: cause => setError(cause.message) });
   const createJob = trpc.proof.jobs.create.useMutation({ onSuccess: async result => { await jobsQuery.refetch(); setNotice(`Solution job ${result.jobId} created. Generation remains a separate operation.`); }, onError: cause => setError(cause.message) });
-  const generate = trpc.proof.jobs.generate.useMutation({ onSuccess: async result => { setArtifactDigest(result.sha256); await Promise.all([jobsQuery.refetch(), artifactsQuery.refetch(), statusQuery.refetch()]); setNotice(`Hash-verified artifact ${result.artifactId} generated with SHA-256 ${result.sha256}.`); }, onError: cause => setError(cause.message) });
-  const executeValidator = trpc.proof.testRuns.executeValidator.useMutation({ onSuccess: async result => { await Promise.all([testRunsQuery.refetch(), statusQuery.refetch()]); setNotice(`Digest-bound validator execution returned ${result.result}.`); }, onError: cause => setError(cause.message) });
   const requestApproval = trpc.proof.approvals.request.useMutation({ onSuccess: async result => { await approvalsQuery.refetch(); setNotice(`Scoped ${result.status.toLowerCase()} approval request created.`); }, onError: cause => setError(cause.message) });
 
   const refresh = async () => {
@@ -47,8 +43,8 @@ export function OperationalExecutionWorkspace({ authenticated }: { authenticated
     setNotice("Tenant-scoped execution records refreshed.");
   };
 
-  const selectedArtifact = artifactsQuery.data?.find(item => item.sha256 === artifactDigest) ?? artifactsQuery.data?.[0];
-  const digest = artifactDigest || selectedArtifact?.sha256 || "";
+  const selectedArtifact = artifactsQuery.data?.[0];
+  const digest = selectedArtifact?.sha256 ?? "";
   const criteria = criteriaQuery.data ?? [];
   const allCriteriaAgreed = criteria.length > 0 && criteria.every(item => item.status === "AGREED" && item.agreedByActorId);
 
