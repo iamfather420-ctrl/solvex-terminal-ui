@@ -14,6 +14,7 @@ describe("SOLVEX Kinetic adapter", () => {
   afterEach(() => {
     vi.unstubAllGlobals();
     delete process.env.SOLVEX_KINETIC_URL;
+    delete process.env.SOLVEX_EXECUTION_TOKEN;
   });
 
   it("calls the existing /kinetic/solve endpoint and extracts universalEngine.jitArtifact", async () => {
@@ -55,8 +56,33 @@ describe("SOLVEX Kinetic adapter", () => {
       .rejects.toThrow("complete hash-valid JIT artifact");
   });
 
-  it("does not mistake solution regeneration for exact-artifact execution", async () => {
-    await expect(executeSolvexJitArtifact({
+  it("executes the exact digest-bound JIT artifact through Kinetic without regenerating a solution", async () => {
+    process.env.SOLVEX_KINETIC_URL = "https://kinetic.example";
+    process.env.SOLVEX_EXECUTION_TOKEN = "test-execution-token";
+    const fetchMock = vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+      expect(String(input)).toBe("https://kinetic.example/kinetic/jit/execute");
+      const headers = init?.headers as Record<string, string>;
+      expect(headers.authorization).toBe("Bearer test-execution-token");
+      const body = JSON.parse(String(init?.body));
+      expect(body).toEqual({ source, expectedSha256: sha256, record: { input: "boundary" } });
+      return responseFor({
+        contract: "SOLVEX_JIT_EXECUTION_RECEIPT_V1",
+        state: "EXECUTED",
+        testType: "GENERATED_VALIDATOR_CONTRACT",
+        result: "ACCEPTED",
+        testOutcome: "PASS",
+        missing: [],
+        artifactSha256: sha256,
+        executionBoundary: "IN_PROCESS_RESTRICTED_TEMPLATE_VM",
+        factualVerification: "UNVERIFIED",
+        independentVerification: "UNVERIFIED",
+        productionAuthorized: false,
+        delivery: "BLOCKED",
+      });
+    });
+    vi.stubGlobal("fetch", fetchMock);
+
+    const result = await executeSolvexJitArtifact({
       artifact: {
         artifactId: "JIT-aaaaaaaaaaaaaaaaaaaaaaaa",
         problemId: "PRB-aaaaaaaaaaaaaaaaaaaaaaaa",
@@ -65,6 +91,28 @@ describe("SOLVEX Kinetic adapter", () => {
         productionAuthorized: false,
       },
       record: { input: "boundary" },
-    })).rejects.toThrow("EXACT_ARTIFACT_EXECUTION_UNAVAILABLE");
+    });
+
+    expect(result).toMatchObject({ state: "EXECUTED", testOutcome: "PASS", artifactSha256: sha256, productionAuthorized: false, delivery: "BLOCKED" });
+    expect(fetchMock).toHaveBeenCalledOnce();
+  });
+
+  it("refuses a changed artifact before contacting Kinetic", async () => {
+    process.env.SOLVEX_KINETIC_URL = "https://kinetic.example";
+    process.env.SOLVEX_EXECUTION_TOKEN = "test-execution-token";
+    const fetchMock = vi.fn();
+    vi.stubGlobal("fetch", fetchMock);
+
+    await expect(executeSolvexJitArtifact({
+      artifact: {
+        artifactId: "JIT-aaaaaaaaaaaaaaaaaaaaaaaa",
+        problemId: "PRB-aaaaaaaaaaaaaaaaaaaaaaaa",
+        sha256,
+        source: source + " // changed",
+        productionAuthorized: false,
+      },
+      record: { input: "boundary" },
+    })).rejects.toThrow("SHA-256 validation");
+    expect(fetchMock).not.toHaveBeenCalled();
   });
 });
