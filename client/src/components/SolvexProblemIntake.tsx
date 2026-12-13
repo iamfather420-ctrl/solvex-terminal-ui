@@ -96,30 +96,43 @@ export function SolvexProblemIntake() {
         credentials: "include",
         cache: "no-store",
       });
-      const readyBody = await readJson<{ status?: string; detail?: string; message?: string }>(readyResponse);
-      const isReady = readyResponse.ok && readyBody.status === "ready";
+      const readyBody = await readJson<{ status?: string; detail?: string; message?: string; intake?: { status?: string; reason?: string } }>(readyResponse);
+      // Intake requires durable tenant persistence, not a healthy execution worker.
+      // The overall readiness endpoint may be 503 while the independent intake gate is ready.
+      const isReady = readyBody.intake?.status === "ready";
       setReady(isReady);
       setReadinessDetail(
         isReady
-          ? "Tenant-scoped persistence is ready."
-          : readyBody.detail || readyBody.message || `Persistence readiness is blocked (HTTP ${readyResponse.status}).`,
+          ? "Tenant-scoped problem intake persistence is ready."
+          : readyBody.intake?.reason
+            ? `Tenant-scoped intake persistence is blocked (${readyBody.intake.reason}).`
+            : readyBody.detail || readyBody.message || `Intake persistence readiness could not be confirmed (HTTP ${readyResponse.status}).`,
       );
 
-      const listResponse = await fetch("/api/enterprise/problems?limit=20", {
-        credentials: "include",
-        cache: "no-store",
-      });
-      if (!listResponse.ok) {
-        throw new Error(`Tenant problem history could not be read (HTTP ${listResponse.status}).`);
-      }
-      const listBody = await readJson<{ problems?: Problem[] }>(listResponse);
-      const nextProblems = Array.isArray(listBody.problems) ? listBody.problems : [];
-      setProblems(nextProblems);
-      if (cachedReceipt && nextProblems.some(problem => problem.id === cachedReceipt!.problem.id)) {
-        window.sessionStorage.removeItem("solvex:last-problem-receipt");
-        setSubmissionReceipt(null);
-      } else {
+      let nextProblems: Problem[] = [];
+      try {
+        const listResponse = await fetch("/api/enterprise/problems?limit=20", {
+          credentials: "include",
+          cache: "no-store",
+        });
+        if (!listResponse.ok) {
+          throw new Error(`Tenant problem history could not be read (HTTP ${listResponse.status}).`);
+        }
+        const listBody = await readJson<{ problems?: Problem[] }>(listResponse);
+        nextProblems = Array.isArray(listBody.problems) ? listBody.problems : [];
+        setProblems(nextProblems);
+        if (cachedReceipt && nextProblems.some(problem => problem.id === cachedReceipt!.problem.id)) {
+          window.sessionStorage.removeItem("solvex:last-problem-receipt");
+          setSubmissionReceipt(null);
+        } else {
+          setSubmissionReceipt(cachedReceipt);
+        }
+      } catch (historyError) {
+        // History readback is useful but must not override a successful intake
+        // database probe or prevent a new durable submission.
+        setProblems([]);
         setSubmissionReceipt(cachedReceipt);
+        setError(historyError instanceof Error ? historyError.message : "Tenant problem history could not be read.");
       }
 
       const sessionBoundary = await fetch("/api/enterprise/session", { credentials: "include", cache: "no-store" });
