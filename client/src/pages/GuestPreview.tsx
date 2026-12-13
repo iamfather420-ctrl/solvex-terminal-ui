@@ -56,7 +56,7 @@ export default function GuestPreview() {
       if (!token) throw new Error("Neon did not return an anonymous guest token.");
       const registerResponse = await fetch(`${dataApiUrl}/rpc/register_guest_visitor`, {
         method: "POST",
-        headers: { Authorization: `Bearer ${token}`, "Content-Type": "application/json", Accept: "application/json" },
+        headers: { Authorization: `Bearer ${token}`, "Content-Type": "application/json", Accept: "application/json", "Content-Profile": "solvex_guest_api" },
         body: "{}",
         cache: "no-store",
       });
@@ -67,7 +67,7 @@ export default function GuestPreview() {
 
       const verifyResponse = await fetch(
         `${dataApiUrl}/guest_visitors?select=id,tenant_id,expires_at&limit=1`,
-        { headers: { Authorization: `Bearer ${token}`, Accept: "application/json" }, cache: "no-store" },
+        { headers: { Authorization: `Bearer ${token}`, Accept: "application/json", "Accept-Profile": "solvex_guest_api" }, cache: "no-store" },
       );
       const verifyBody = await verifyResponse.json().catch(() => null);
       if (!verifyResponse.ok) throw new Error(verifyBody?.message || `Guest isolation read-back failed (HTTP ${verifyResponse.status}).`);
