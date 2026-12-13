@@ -109,21 +109,30 @@ export function SolvexProblemIntake() {
             : readyBody.detail || readyBody.message || `Intake persistence readiness could not be confirmed (HTTP ${readyResponse.status}).`,
       );
 
-      const listResponse = await fetch("/api/enterprise/problems?limit=20", {
-        credentials: "include",
-        cache: "no-store",
-      });
-      if (!listResponse.ok) {
-        throw new Error(`Tenant problem history could not be read (HTTP ${listResponse.status}).`);
-      }
-      const listBody = await readJson<{ problems?: Problem[] }>(listResponse);
-      const nextProblems = Array.isArray(listBody.problems) ? listBody.problems : [];
-      setProblems(nextProblems);
-      if (cachedReceipt && nextProblems.some(problem => problem.id === cachedReceipt!.problem.id)) {
-        window.sessionStorage.removeItem("solvex:last-problem-receipt");
-        setSubmissionReceipt(null);
-      } else {
+      let nextProblems: Problem[] = [];
+      try {
+        const listResponse = await fetch("/api/enterprise/problems?limit=20", {
+          credentials: "include",
+          cache: "no-store",
+        });
+        if (!listResponse.ok) {
+          throw new Error(`Tenant problem history could not be read (HTTP ${listResponse.status}).`);
+        }
+        const listBody = await readJson<{ problems?: Problem[] }>(listResponse);
+        nextProblems = Array.isArray(listBody.problems) ? listBody.problems : [];
+        setProblems(nextProblems);
+        if (cachedReceipt && nextProblems.some(problem => problem.id === cachedReceipt!.problem.id)) {
+          window.sessionStorage.removeItem("solvex:last-problem-receipt");
+          setSubmissionReceipt(null);
+        } else {
+          setSubmissionReceipt(cachedReceipt);
+        }
+      } catch (historyError) {
+        // History readback is useful but must not override a successful intake
+        // database probe or prevent a new durable submission.
+        setProblems([]);
         setSubmissionReceipt(cachedReceipt);
+        setError(historyError instanceof Error ? historyError.message : "Tenant problem history could not be read.");
       }
 
       const sessionBoundary = await fetch("/api/enterprise/session", { credentials: "include", cache: "no-store" });
