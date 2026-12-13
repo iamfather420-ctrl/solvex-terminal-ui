@@ -81,8 +81,10 @@ export function NeonAuthPages() {
   // Only resume when Neon actually returned OAuth callback parameters; a marker
   // by itself must never authorize a pre-existing session to enter the workspace.
   const hasNeonOAuthContinuation = params.has("sig") && params.has("ba_param");
-  const isAuthCallback = params.get("solvex_auth_callback") === "1" || hasNeonOAuthContinuation;
-  const forceInteractiveAuth = !isAuthCallback && /(^|\\s)(login|create)(\\s|$)/i.test(params.get("prompt") ?? "");
+  const hasExplicitOAuthCallback = params.get("solvex_auth_callback") === "1" &&
+    (params.has("code") || params.has("state") || hasNeonOAuthContinuation);
+  const isAuthCallback = hasExplicitOAuthCallback || hasNeonOAuthContinuation;
+  const forceInteractiveAuth = !isAuthCallback && /(^|\s)(login|create)(\s|$)/i.test(params.get("prompt") ?? "");
   // Google OAuth credentials are now configured in the production Neon Auth
   // branch, so expose Google sign-in in both sign-in and sign-up modes.
   const googleSignInEnabled = true;
