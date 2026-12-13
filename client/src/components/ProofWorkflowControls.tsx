@@ -75,6 +75,17 @@ const SAFE_TERMINAL_EVIDENCE_KEYS = [
   "jit_artifact_readback_verified",
   "jit_artifact_source_bytes",
   "jit_artifact_source_sha256",
+  "jit_artifact_execution_verified",
+  "jit_artifact_execution_state",
+  "jit_artifact_sha256",
+  "jit_artifact_problem_id",
+  "jit_artifact_execution_boundary",
+  "jit_artifact_valid_record_outcome",
+  "jit_artifact_invalid_record_outcome",
+  "jit_artifact_required_entity_count",
+  "jit_artifact_missing_field_rejected",
+  "jit_artifact_valid_duration_ms",
+  "jit_artifact_invalid_duration_ms",
   "verification_status",
   "payload_sha256",
   "bytes",
@@ -283,7 +294,7 @@ export function ProofWorkflowControls({ authenticated }: { authenticated: boolea
                     ].join("\\n")}
                   </pre>
                   <div style={{ borderTop: "1px solid var(--line)", padding: "8px 12px", color: "var(--muted)", fontSize: 10, lineHeight: 1.5 }}>
-                    Read-only view of tenant-scoped job and persisted stage evidence. It does not expose JIT source, create execution output, or grant release authority.
+                    Read-only view of tenant-scoped job and persisted stage evidence. It displays bounded JIT validator execution receipts from the signed worker without exposing JIT source or granting release authority.
                   </div>
                 </section>
                 {stages.length > 0 && (
