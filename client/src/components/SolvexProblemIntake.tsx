@@ -13,6 +13,7 @@ type Problem = {
   created_at: string;
   solution_job_id?: string | null;
   solution_job_status?: string | null;
+  customer_trial_available?: boolean;
 };
 type JobView = {
   state?: string;
@@ -50,6 +51,7 @@ export function SolvexProblemIntake() {
   const [error, setError] = useState("");
   const [notice, setNotice] = useState("");
   const [busy, setBusy] = useState(false);
+  const [trialBusyId, setTrialBusyId] = useState<string | null>(null);
 
   async function load(silent = false) {
     if (!silent) setLoading(true);
@@ -204,8 +206,36 @@ export function SolvexProblemIntake() {
     }
   };
 
-  const role = session?.tenant?.role?.toUpperCase() ?? "";
-  const canSubmit = Boolean(session && ready && ["OWNER", "ADMIN", "CUSTOMER", "VERIFIER"].includes(role));
+  const startCustomerTrial = async (problem: Problem) => {
+    if (!session || !problem.customer_trial_available) return;
+    setTrialBusyId(problem.id);
+    setError("");
+    setNotice("");
+    try {
+      const response = await fetch("/api/enterprise/problems/" + encodeURIComponent(problem.id) + "/customer-trial", {
+        method: "POST",
+        credentials: "include",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({}),
+      });
+      const payload = await readJson<{ state?: string; job_id?: string; job_status?: string; message?: string }>(response);
+      if (!response.ok || !["CUSTOMER_TRIAL_DISPATCHED", "CUSTOMER_TRIAL_ALREADY_ACTIVE"].includes(payload.state ?? "")) {
+        throw new Error(payload.message || payload.state || "Customer trial was not confirmed (HTTP " + response.status + ").");
+      }
+      setNotice(
+        payload.state === "CUSTOMER_TRIAL_DISPATCHED"
+          ? "Customer-controlled trial dispatched. Job " + (payload.job_id ?? "confirmed") + " is running; candidate verification and release remain separate and blocked until proven."
+          : "A customer trial job already exists (" + (payload.job_status ?? "status unavailable") + "). No duplicate job was created; release remains blocked.",
+      );
+      await load(true);
+    } catch (cause) {
+      setError(cause instanceof Error ? cause.message : "Customer-controlled trial could not be started.");
+    } finally {
+      setTrialBusyId(null);
+    }
+  };
+
+  const role = session?.tenant?.role?.toUpperCase() ?? "";  const canSubmit = Boolean(session && ready && ["OWNER", "ADMIN", "CUSTOMER", "VERIFIER"].includes(role));
 
   return (
     <section className="panel solvex-intake-panel" id="solvex-intake" style={{ marginBottom: 22 }}>
@@ -305,7 +335,7 @@ export function SolvexProblemIntake() {
         {problems.length > 0 && (
           <div className="terminal-problem-history">
             <div className="panel-title">TENANT-SCOPED PROBLEM RECORDS <span>{problems.length} SHOWN</span></div>
-            <p className="status-text">{engineBoundary} Submission does not start a solution job.</p>
+            <p className="status-text">{engineBoundary} Submission is separate from trial authorization. The submitting customer can explicitly start a bounded pre-purchase trial.</p>
             {problems.map(problem => {
               const label = problem.status === "RECEIVED" || problem.status === "IN_REVIEW"
                 ? "PENDING_REVIEW"
@@ -326,6 +356,21 @@ export function SolvexProblemIntake() {
                         ? ` · evidence ${proof?.state ?? "UNVERIFIED"} · release ${job?.publication_authorization ?? "NOT_GRANTED"}`
                         : ""}
                     </small>
+                    {problem.customer_trial_available && (!problem.solution_job_id || problem.solution_job_status === "QUEUED") && (
+                      <div style={{ marginTop: 10 }}>
+                        <p className="status-text" style={{ marginBottom: 8 }}>
+                          Starting authorizes a bounded pre-purchase candidate test only. It does not authorize production access, purchase, publication, or release.
+                        </p>
+                        <button
+                          className="button button-primary"
+                          type="button"
+                          onClick={() => void startCustomerTrial(problem)}
+                          disabled={trialBusyId !== null || loading || !ready}
+                        >
+                          {trialBusyId === problem.id ? "Starting bounded trial…" : "Start bounded pre-purchase trial"}
+                        </button>
+                      </div>
+                    )}
                   </div>
                   <span>{label}</span>
                 </div>
