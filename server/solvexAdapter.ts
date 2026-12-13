@@ -130,7 +130,18 @@ export async function retrieveSolvexJitArtifact(input: SolvexProblemInput): Prom
   proofTerminal: Record<string, unknown>;
   independentVerifier: Record<string, unknown>;
 }> {
-  const body = await request("/kinetic/solve", { method: "POST", body: JSON.stringify(input) });
+  const tenantId = input.tenantId?.trim() ?? "";
+  if (!/^[A-Za-z0-9:_-]{1,80}$/.test(tenantId)) {
+    throw new SolvexAdapterError("Verified tenant identity is required for JIT generation.");
+  }
+  const body = await request("/kinetic/internal/solve-node-free", {
+    method: "POST",
+    headers: {
+      authorization: `Bearer ${executionToken()}`,
+      "x-solvex-tenant-id": tenantId,
+    },
+    body: JSON.stringify({ ...input, tenantId }),
+  });
   const object = (value: unknown): Record<string, unknown> =>
     value && typeof value === "object" && !Array.isArray(value) ? value as Record<string, unknown> : {};
   const status = typeof body.status === "string" ? body.status : "UNKNOWN";
