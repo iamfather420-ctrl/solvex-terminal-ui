@@ -83,7 +83,7 @@ export default async function authPath(req: GatewayRequest, res: GatewayResponse
     if (cookies?.length) res.setHeader("set-cookie", cookies);
     else {
       const combined = upstream.headers.get("set-cookie");
-      if (combined) res.setHeader("set-cookie", combined.split(/,(?=\\s*[A-Za-z0-9!#$%&'*+.^_|~-]+=)/));
+      if (combined) res.setHeader("set-cookie", combined.split(/,(?=\s*[A-Za-z0-9!#$%&'*+.^_|~-]+=)/));
     }
     if (!upstream.headers.has("cache-control")) res.setHeader("cache-control", "no-store");
     const type = upstream.headers.get("content-type");
