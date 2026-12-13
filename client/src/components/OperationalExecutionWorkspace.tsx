@@ -12,6 +12,34 @@ function stateTone(value: string | undefined) {
   return "status-text";
 }
 
+function formatExecutionReceipt(run: {
+  id: string;
+  artifactDigest: string;
+  testType: string;
+  result: string;
+  logsReference: string;
+}) {
+  let detail: Record<string, unknown> = {};
+  try {
+    const parsed: unknown = JSON.parse(run.logsReference);
+    if (parsed && typeof parsed === "object" && !Array.isArray(parsed)) detail = parsed as Record<string, unknown>;
+  } catch {
+    detail = { receiptDetails: "Persisted execution details were not valid JSON." };
+  }
+  return [
+    `$ SOLVEX_JIT_EXECUTE --artifact-sha256 ${run.artifactDigest}`,
+    `RECEIPT: ${run.id}`,
+    `STATE: ${String(detail.state ?? "UNKNOWN")}`,
+    `TEST_TYPE: ${run.testType}`,
+    `OUTCOME: ${run.result}`,
+    `BOUNDARY: ${String(detail.executionBoundary ?? "UNKNOWN")}`,
+    `MISSING: ${JSON.stringify(detail.missing ?? [])}`,
+    `FACTUAL_VERIFICATION: ${String(detail.factualVerification ?? "UNVERIFIED")}`,
+    `INDEPENDENT_VERIFICATION: ${String(detail.independentVerification ?? "UNVERIFIED")}`,
+    "DELIVERY: BLOCKED",
+  ].join("\n");
+}
+
 export function OperationalExecutionWorkspace({ authenticated }: { authenticated: boolean }) {
   const utils = trpc.useUtils();
   const problemsQuery = trpc.proof.problems.list.useQuery(undefined, { enabled: authenticated, retry: false });
@@ -88,6 +116,13 @@ export function OperationalExecutionWorkspace({ authenticated }: { authenticated
             {artifactsQuery.data?.map(item => <div className="workspace-row" key={item.id}><div><strong>{item.artifactId}</strong><small style={{ overflowWrap: "anywhere" }}>{item.sha256}</small></div><span className={stateTone(item.generationStatus)}>{item.generationStatus}</span></div>)}
           </div>
           <div className="workspace-section"><div className="panel-title">DIGEST-BOUND RUNTIME VALIDATOR</div><p className="status-text">The existing Kinetic validator executes against the selected artifact digest and persists a test receipt. It does not expose raw source to the browser.</p><div className="workspace-form"><select value={digest} onChange={event => setArtifactDigest(event.target.value)} disabled={!artifactsQuery.data?.length}><option value="">Select artifact digest</option>{artifactsQuery.data?.map(item => <option key={item.sha256} value={item.sha256}>{item.sha256}</option>)}</select><textarea value={recordText} onChange={event => setRecordText(event.target.value)} rows={3} placeholder="JSON test record" /><button type="button" className="button button-small" disabled={executeValidator.isPending || !jobId || !digest} onClick={() => { try { const record = JSON.parse(recordText) as Record<string, string | number | boolean | null>; executeValidator.mutate({ problemId, jobId, artifactDigest: digest, record }); } catch { setError("Test input must be valid JSON with at least one bounded field."); } }}><Play size={13} /> Execute validator</button></div>{testRunsQuery.data?.map(run => <div className="workspace-row" key={run.id}><div><strong>{run.testType}</strong><small>{run.artifactDigest} · {run.createdAt ? new Date(run.createdAt).toLocaleString() : "timestamp unavailable"}</small></div><span className={stateTone(run.result)}>{run.result}</span></div>)}</div>
+          <div className="workspace-section">
+            <div className="panel-title">VISIBLE JIT EXECUTION CONSOLE</div>
+            <p className="status-text">Persisted output from exact-artifact validator runs. Raw JIT source is never sent to the browser; factual verification and delivery remain blocked.</p>
+            <pre style={{ background: "#080d12", color: "#a7f3c6", border: "1px solid #243246", borderRadius: 8, padding: 12, fontFamily: "ui-monospace, SFMono-Regular, Menlo, monospace", fontSize: 12, lineHeight: 1.6, whiteSpace: "pre-wrap", overflowWrap: "anywhere", overflowX: "auto", maxHeight: 320 }}>
+{testRunsQuery.data?.length ? testRunsQuery.data.slice(0, 3).map(formatExecutionReceipt).join("\n\n") : "$ waiting for exact-artifact execution"}
+            </pre>
+          </div>
           <div className="workspace-section"><div className="panel-title">AUTHORIZATION + EVIDENCE</div><div className="workspace-actions"><button type="button" className="button button-small" disabled={requestApproval.isPending || !jobId || !digest} onClick={() => requestApproval.mutate({ problemId, jobId, artifactDigest: digest, approvalType: "CUSTOMER_DEMONSTRATION" })}><ShieldCheck size={13} /> Request scoped demonstration approval</button></div>{approvalsQuery.data?.map(item => <div className="workspace-row" key={item.id}><div><strong>{item.approvalType}</strong><small>{item.id} · requested by {item.requestedBy}</small></div><span className={stateTone(item.status)}>{item.status}</span></div>)}<details className="workspace-disclosure"><summary>Persisted proof-stage events</summary><pre>{pretty(statusQuery.data ?? [])}</pre></details></div>
         </>}
       </div>
