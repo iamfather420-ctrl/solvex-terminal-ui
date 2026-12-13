@@ -22,7 +22,13 @@ export function UnifiedTerminalWorkspace({
   authenticated: boolean;
   role?: string;
 }) {
-  const [activeTab, setActiveTab] = useState<TabId>("terminal");
+  const [activeTab, setActiveTab] = useState<TabId>(() => {
+    const path = window.location.pathname;
+    if (path === "/intake" || new URLSearchParams(window.location.search).get("tab") === "intake") return "intake";
+    if (path === "/workspace" || new URLSearchParams(window.location.search).get("tab") === "operations") return "operations";
+    if (new URLSearchParams(window.location.search).get("tab") === "evidence") return "evidence";
+    return "terminal";
+  });
 
   return (
     <section className="panel" aria-label="Unified SOLVEX customer terminal" style={{ marginTop: 18 }}>
