@@ -21,7 +21,7 @@ type PreviewReceipt = {
 const env = import.meta.env as unknown as Record<string, string | undefined>;
 const authUrl = env.VITE_SOLVEX_GUEST_AUTH_URL ?? "";
 const dataApiUrl = (env.VITE_SOLVEX_GUEST_DATA_API_URL ?? "").replace(/\/$/, "");
-const experimentEnabled = env.VITE_SOLVEX_GUEST_EXPERIMENT === "true" && Boolean(authUrl && dataApiUrl);
+const experimentEnabled = Boolean(authUrl && dataApiUrl);
 
 export default function GuestPreview() {
   const auth = useMemo(() => {
@@ -147,13 +147,13 @@ export default function GuestPreview() {
         </div>
         <h1 className="mt-3 text-3xl font-semibold">Enter as a guest</h1>
         <p className="mt-3 text-sm leading-6 text-slate-400">
-          Create a temporary guest identity and test an approved marketplace solution in an isolated preview.
-          Guest testing never grants purchase, release, or source access.
+          Anyone can enter as a guest — no account, email address, invitation, or company membership is required.
+          Create a temporary isolated identity. Product testing is available when an approved solution is listed; guest access never grants purchase, release, or source access.
         </p>
 
         {!experimentEnabled ? (
           <div className="mt-7 rounded-xl border border-amber-800 bg-amber-950/30 p-4 text-sm text-amber-200" role="status">
-            Guest access is not enabled on this deployment. Please contact SOLVEX support.
+            Guest identity service is not configured on this deployment. Public guest entry requires the anonymous identity and Data API endpoints.
           </div>
         ) : (
           <>
@@ -168,7 +168,7 @@ export default function GuestPreview() {
               disabled={busy}
               className="mt-7 w-full rounded-lg bg-cyan-600 px-4 py-3 font-semibold text-white hover:bg-cyan-500 disabled:cursor-wait disabled:opacity-50"
             >
-              {busy ? "Creating isolated guest identity…" : visitor ? "Refresh guest identity" : "Start guest identity"}
+              {busy ? "Creating isolated guest identity…" : visitor ? "Refresh guest identity" : "Continue as guest"}
             </button>
 
             {visitor && (
