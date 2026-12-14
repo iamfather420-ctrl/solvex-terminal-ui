@@ -10,7 +10,13 @@ describe("guest preview gateway route policy", () => {
   it("rejects untrusted hosts", () => {
     expect(isGuestPreviewGatewayHost("evil.example")).toBe(false);
   });
-  it("allows anonymous identity registration", () => {
+  it("allows anonymous workspace session creation and problem intake", () => {
+    expect(isGuestPreviewGatewayPath("/workspace-sessions")).toBe(true);
+    expect(isGuestPreviewGatewayPath("/workspace-sessions/123e4567-e89b-42d3-a456-426614174000/problems")).toBe(true);
+    expect(isGuestPreviewGatewayPath("/workspace-sessions/123e4567-e89b-42d3-a456-426614174000/problems/223e4567-e89b-42d3-a456-426614174000")).toBe(true);
+    expect(isGuestPreviewGatewayPath("/workspace-sessions/123e4567-e89b-42d3-a456-426614174000/problems/223e4567-e89b-42d3-a456-426614174000/runs")).toBe(true);
+  });
+  it("retains legacy marketplace guest-session routes", () => {
     expect(isGuestPreviewGatewayPath("/identity")).toBe(true);
   });
   it("allows session creation and guest runs", () => {
