@@ -57,6 +57,8 @@ export default function GuestPreview() {
   const [marketplaceSession, setMarketplaceSession] = useState<MarketplaceSession | null>(null);
   const [running, setRunning] = useState(false);
   const [receipt, setReceipt] = useState<TestReceipt | null>(null);
+  const [assessment, setAssessment] = useState<Record<string, unknown> | null>(null);
+  const [evidence, setEvidence] = useState<Record<string, unknown> | null>(null);
   const [error, setError] = useState("");
   const [notice, setNotice] = useState("");
   const selectedProductId = new URLSearchParams(window.location.search).get("productId") ?? "";
@@ -250,6 +252,47 @@ export default function GuestPreview() {
     }
   };
 
+  const requestIndependentAssessment = async () => {
+    if (!session || !job || !receipt?.passed) return;
+    setRunning(true);
+    setError("");
+    try {
+      const response = await fetch(`/api/guest-preview/workspace-sessions/${session.id}/jobs/${job.id}/independent-assessment`, {
+        method: "POST",
+        headers: { Authorization: `Bearer ${session.token}`, Accept: "application/json" },
+        cache: "no-store",
+      });
+      const body = await readJson<Record<string, unknown>>(response);
+      setAssessment(body);
+      if (!response.ok) setError(String(body.reason ?? body.state ?? "Independent assessment is blocked."));
+      else setNotice(String(body.state ?? "Independent assessment response received."));
+    } catch (cause) {
+      setError(cause instanceof Error ? cause.message : "Independent assessment could not be requested.");
+    } finally {
+      setRunning(false);
+    }
+  };
+
+  const refreshCustomerEvidence = async () => {
+    if (!session || !job) return;
+    setRunning(true);
+    setError("");
+    try {
+      const response = await fetch(`/api/guest-preview/workspace-sessions/${session.id}/jobs/${job.id}/customer-evidence`, {
+        headers: { Authorization: `Bearer ${session.token}`, Accept: "application/json" },
+        cache: "no-store",
+      });
+      const body = await readJson<Record<string, unknown>>(response);
+      setEvidence(body);
+      if (!response.ok) setError(String(body.state ?? "Customer evidence is not released yet."));
+      else setNotice("Customer evidence package retrieved.");
+    } catch (cause) {
+      setError(cause instanceof Error ? cause.message : "Customer evidence could not be retrieved.");
+    } finally {
+      setRunning(false);
+    }
+  };
+
   const runMarketplaceJit = async () => {
     if (!session || !marketplaceSession || running) return;
     setRunning(true);
@@ -404,6 +447,22 @@ export default function GuestPreview() {
               {running ? <><LoaderCircle size={16} className="animate-spin" /> Running JIT test…</> : <><Play size={16} /> Run JIT software</>}
             </button>
             {receipt && <pre className="mt-4 max-h-80 overflow-auto whitespace-pre-wrap break-words rounded-lg bg-slate-950 p-3 text-xs text-slate-300">{JSON.stringify(receipt, null, 2)}</pre>}
+            {receipt?.passed === true && job && (
+              <button type="button" onClick={() => void requestIndependentAssessment()} disabled={running} className="mt-4 w-full rounded-lg border border-cyan-700 px-4 py-3 text-sm font-semibold text-cyan-200 hover:bg-cyan-950 disabled:opacity-50">
+                {running ? "Requesting independent assessment…" : "Request independent verification"}
+              </button>
+            )}
+            {assessment && (
+              <div className="mt-4 rounded-lg border border-slate-700 bg-slate-950 p-3">
+                <p className="text-sm font-semibold">Independent assessment response</p>
+                <pre className="mt-3 max-h-72 overflow-auto whitespace-pre-wrap break-words text-xs text-slate-300">{JSON.stringify(assessment, null, 2)}</pre>
+                <p className="mt-2 text-xs text-amber-200">Integrity assessment is not factual verification or release authorization.</p>
+                <button type="button" onClick={() => void refreshCustomerEvidence()} disabled={running} className="mt-3 w-full rounded-lg border border-slate-700 px-4 py-3 text-sm font-semibold text-slate-200 hover:bg-slate-800 disabled:opacity-50">
+                  Refresh customer evidence
+                </button>
+              </div>
+            )}
+            {evidence && <pre className="mt-4 max-h-80 overflow-auto whitespace-pre-wrap break-words rounded-lg bg-slate-950 p-3 text-xs text-slate-300">{JSON.stringify(evidence, null, 2)}</pre>}
           </section>
         )}
 
