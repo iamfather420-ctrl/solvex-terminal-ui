@@ -231,10 +231,10 @@ export default function Home() {
           </div>
         </section>
 
-        <section className="daisy-banner" aria-label="Daisy AI OS coming soon">
+        <section className="coming-soon-banner" aria-label="SOLVEX coming soon">
           <img
-            src="/daisy-ai-os-banner.png"
-            alt="Daisy AI OS coming soon — smarter, safer, more powerful"
+            src="/coming-soon-banner.png"
+            alt="Coming soon — smarter, safer, more powerful"
           />
         </section>
 
