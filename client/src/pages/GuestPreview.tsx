@@ -25,8 +25,7 @@ type PreviewReceipt = {
 
 const env = import.meta.env as unknown as Record<string, string | undefined>;
 const authUrl = env.VITE_SOLVEX_GUEST_AUTH_URL ?? "";
-const dataApiUrl = (env.VITE_SOLVEX_GUEST_DATA_API_URL ?? "").replace(/\/$/, "");
-const experimentEnabled = Boolean(authUrl && dataApiUrl);
+const experimentEnabled = Boolean(authUrl);
 
 export default function GuestPreview() {
   const auth = useMemo(() => {
@@ -64,30 +63,21 @@ export default function GuestPreview() {
     try {
       const token = await auth.getJWTToken?.();
       if (!token) throw new Error("Neon did not return an anonymous guest token.");
-      const registerResponse = await fetch(`${dataApiUrl}/rpc/register_guest_visitor`, {
+      const response = await fetch("/api/guest-preview/identity", {
         method: "POST",
-        headers: { Authorization: `Bearer ${token}`, "Content-Type": "application/json", Accept: "application/json", "Content-Profile": "solvex_guest_api" },
+        headers: { Authorization: `Bearer ${token}`, "Content-Type": "application/json", Accept: "application/json" },
         body: "{}",
         cache: "no-store",
       });
-      const registerBody = await registerResponse.json().catch(() => null);
-      if (!registerResponse.ok) throw new Error(registerBody?.message || registerBody?.details || `Guest registration failed (HTTP ${registerResponse.status}).`);
-      const registered = Array.isArray(registerBody) ? registerBody[0] : registerBody;
-      if (!registered?.id || !registered?.tenant_id || !registered?.expires_at) throw new Error("Neon did not return a complete guest visitor receipt.");
-
-      const verifyResponse = await fetch(
-        `${dataApiUrl}/guest_visitors?select=id,tenant_id,expires_at&limit=1`,
-        { headers: { Authorization: `Bearer ${token}`, Accept: "application/json", "Accept-Profile": "solvex_guest_api" }, cache: "no-store" },
-      );
-      const verifyBody = await verifyResponse.json().catch(() => null);
-      if (!verifyResponse.ok) throw new Error(verifyBody?.message || `Guest isolation read-back failed (HTTP ${verifyResponse.status}).`);
-      const ownRows = Array.isArray(verifyBody) ? verifyBody : [];
-      if (!ownRows.some((row: GuestVisitor) => row.id === registered.id && row.tenant_id === registered.tenant_id)) {
-        throw new Error("RLS read-back did not return the visitor created for this guest identity.");
+      const payload = await response.json().catch(() => null);
+      if (!response.ok) throw new Error(payload?.state || `Guest identity setup failed (HTTP ${response.status}).`);
+      const registered = payload?.visitor as GuestVisitor | undefined;
+      if (!registered?.id || !registered?.tenant_id || !registered?.expires_at) {
+        throw new Error("Kinetic did not return a complete, RLS-verified guest visitor receipt.");
       }
-      setVisitor(registered as GuestVisitor);
+      setVisitor(registered);
       setGuestToken(token);
-      setStatus("Guest identity created and read back through Neon Data API. Tenant RLS is active.");
+      setStatus("Guest identity created and tenant-isolation read-back verified by Kinetic through Neon.");
     } catch (cause) {
       setError(cause instanceof Error ? cause.message : "Guest identity setup failed.");
     } finally {
