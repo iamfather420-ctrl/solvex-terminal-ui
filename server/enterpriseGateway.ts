@@ -3,6 +3,7 @@ export {
   isLocalApiPath,
   resolveApiPath,
   browserFacingLocation,
+  kineticUpstreamPath,
   proxyToKinetic,
 } from "../api/_lib/gateway.js";
 
@@ -18,6 +19,6 @@ export type GatewayResponse = {
   headersSent?: boolean;
   status(code: number): GatewayResponse;
   json(body: unknown): GatewayResponse;
-  setHeader(name: string, value: string | number | readonly string[]): GatewayResponse;
-  end(body?: Buffer): GatewayResponse;
+  setHeader(name: string, value: string | number | readonly string[]): void;
+  end(body?: Buffer): void;
 };
