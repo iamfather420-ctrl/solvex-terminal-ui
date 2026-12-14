@@ -356,6 +356,7 @@ export default function GuestPreview() {
             <label className="block text-sm font-medium">Constraints <span className="font-normal text-slate-500">(optional, one per line)</span>
               <textarea maxLength={12000} rows={2} value={constraints} onChange={event => setConstraints(event.target.value)} placeholder="Timing, budget, integrations, operational limits…" className="mt-2 w-full rounded-lg border border-slate-700 bg-slate-950 px-3 py-3 text-sm outline-none focus:border-cyan-500" />
             </label>
+            <p className="text-xs leading-5 text-slate-500">Submitting starts the existing bounded pre-purchase solution trial. It does not authorize purchase, publication, or release.</p>
             <button type="submit" disabled={!session || sessionLoading || submitting || !title.trim() || !industry.trim() || description.trim().length < 20} className="flex w-full items-center justify-center gap-2 rounded-lg bg-cyan-600 px-4 py-3 font-semibold text-white hover:bg-cyan-500 disabled:cursor-not-allowed disabled:opacity-50">
               {submitting ? <><LoaderCircle size={16} className="animate-spin" /> Submitting problem…</> : "Submit problem"}
             </button>
