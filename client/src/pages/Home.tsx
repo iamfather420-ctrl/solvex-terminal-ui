@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { CheckCircle2, CircleDot, FileCheck2, LockKeyhole, LogOut, ShieldCheck, UserRound, Workflow } from "lucide-react";
+import { FileCheck2, LockKeyhole, LogOut, UserRound } from "lucide-react";
 import { startLogin } from "@/const";
 import { UnifiedTerminalWorkspace } from "@/components/UnifiedTerminalWorkspace";
 import { signOutNeonAuthSession } from "@/components/useNeonAuthClient";
@@ -8,29 +8,6 @@ type TenantSession = {
   user?: { email?: string };
   tenant?: { tenant_id?: string; user_id?: string; role?: string; email?: string };
 };
-
-function StatusTile({ label, value, detail, tone = "neutral" }: {
-  label: string;
-  value: string;
-  detail: string;
-  tone?: "neutral" | "ready" | "gated";
-}) {
-  return (
-    <section className={`terminal-status terminal-status-${tone}`}>
-      <span className="terminal-status-label">{label}</span>
-      <strong>{value}</strong>
-      <p>{detail}</p>
-    </section>
-  );
-}
-
-const stages = [
-  { number: "01", title: "Problem intake", detail: "Capture the real business problem and its constraints.", state: "active" },
-  { number: "02", title: "Acceptance criteria", detail: "Tenant members define and agree measurable criteria before creating a candidate.", state: "active" },
-  { number: "03", title: "Candidate generation", detail: "Create a tenant-scoped JIT candidate after criteria agreement.", state: "active" },
-  { number: "04", title: "Independent verification", detail: "Check the solution and its supporting evidence independently.", state: "gated" },
-  { number: "05", title: "Evidence + JIT candidate", detail: "Run bounded pre-purchase tests; factual verification and delivery remain separate gates.", state: "active" },
-] as const;
 
 export default function Home() {
   const [session, setSession] = useState<TenantSession | null>(null);
@@ -168,77 +145,10 @@ export default function Home() {
           </div>
         </section>
 
-        <section className="terminal-status-grid" aria-label="Terminal operating boundaries">
-          <StatusTile
-            label="IDENTITY"
-            value={sessionLoading ? "CHECKING" : authenticated ? "TENANT VERIFIED" : "SIGN-IN REQUIRED"}
-            detail={authenticated ? "Tenant identity and membership claims were returned by the enterprise service." : "Sign in to access tenant-scoped intake."}
-            tone={authenticated ? "ready" : "neutral"}
-          />
-          <StatusTile
-            label="INTAKE"
-            value="TENANT-SCOPED"
-            detail="Problem records are associated with the verified tenant."
-            tone="ready"
-          />
-          <StatusTile
-            label="EXECUTION"
-            value="CANDIDATE SELF-SERVICE"
-            detail="Candidate generation and bounded pre-purchase testing are tenant self-service; production remains gated."
-            tone="gated"
-          />
-          <StatusTile
-            label="RELEASE"
-            value="PROVE BEFORE POWER"
-            detail="Verification and evidence remain separate release controls."
-            tone="gated"
-          />
-        </section>
-
-        {sessionError && <p className="status-text status-blocked" role="alert">{sessionError}</p>}
+                {sessionError && <p className="status-text status-blocked" role="alert">{sessionError}</p>}
         <UnifiedTerminalWorkspace authenticated={authenticated} role={session?.tenant?.role} />
 
-        <section className="terminal-lifecycle panel">
-          <div className="panel-topline">
-            <div className="panel-title">
-              <span className="panel-index">02</span>
-              <Workflow size={16} />
-              <span>SOLUTION LIFECYCLE</span>
-            </div>
-            <span className="terminal-lifecycle-caption">CONTROLLED STAGES</span>
-          </div>
-          <div className="terminal-stage-list">
-            {stages.map((stage, index) => (
-              <div className={`terminal-stage terminal-stage-${stage.state}`} key={stage.number}>
-                <span className="terminal-stage-number">{stage.number}</span>
-                <div className="terminal-stage-copy">
-                  <strong>{stage.title}</strong>
-                  <p>{stage.detail}</p>
-                </div>
-                <span className="terminal-stage-state">
-                  {stage.state === "active" ? <><CheckCircle2 size={13} /> INTAKE</> : <><CircleDot size={13} /> GATED</>}
-                </span>
-                {index < stages.length - 1 && <span className="terminal-stage-connector" />}
-              </div>
-            ))}
-          </div>
-          <div className="terminal-boundary-note">
-            <ShieldCheck size={16} />
-            <p>
-              A persisted problem is not a solution. No stage is marked complete without
-              its corresponding system response and evidence.
-            </p>
-          </div>
-        </section>
-
-        <section className="coming-soon-banner" aria-label="SOLVEX coming soon">
-          <img
-            src="/coming-soon-banner.png"
-            alt="Coming soon — smarter, safer, more powerful"
-          />
-        </section>
-
-        <footer className="uarefake-footer">
+                        <footer className="uarefake-footer">
           <span><FileCheck2 size={13} /> SOLVEX · INFINITE SPACE SOLUTION ENGINE</span>
           <span>HUMAN ROOT OF TRUST · FAIL-CLOSED BY DEFAULT</span>
         </footer>

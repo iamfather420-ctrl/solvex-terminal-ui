@@ -305,3 +305,49 @@ button:disabled { cursor: not-allowed; opacity: .48; }
     object-position: center;
   }
 }
+
+
+/* Unified customer workspace: restrained expandable workflow sections. */
+.solvex-workspace-detail {
+  border-top: 1px solid var(--line);
+  padding: 12px 2px;
+}
+.solvex-workspace-detail:last-child {
+  border-bottom: 1px solid var(--line);
+}
+.solvex-workspace-detail > summary {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  cursor: pointer;
+  list-style: none;
+  color: var(--text);
+  font-size: 12px;
+  font-weight: 600;
+}
+.solvex-workspace-detail > summary::-webkit-details-marker { display: none; }
+.solvex-workspace-detail > summary::after {
+  content: "+";
+  flex: 0 0 auto;
+  color: var(--lime);
+  font: 18px/1 "IBM Plex Mono", monospace;
+}
+.solvex-workspace-detail[open] > summary::after { content: "−"; }
+.solvex-workspace-detail > summary span {
+  display: inline-flex;
+  align-items: center;
+  gap: 9px;
+  min-width: 0;
+}
+.solvex-workspace-detail > summary span svg { color: var(--lime); flex: 0 0 auto; }
+.solvex-workspace-detail > summary small {
+  color: var(--muted);
+  font-size: 10px;
+  font-weight: 400;
+  text-align: right;
+}
+@media (max-width: 620px) {
+  .solvex-workspace-detail > summary { align-items: flex-start; flex-wrap: wrap; }
+  .solvex-workspace-detail > summary small { width: 100%; padding-left: 24px; text-align: left; }
+}

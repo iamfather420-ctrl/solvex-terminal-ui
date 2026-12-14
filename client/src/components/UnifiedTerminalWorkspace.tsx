@@ -1,4 +1,3 @@
-import { useState } from "react";
 import { FileCheck2, Play, ShieldCheck, TerminalSquare, Workflow } from "lucide-react";
 import { SolvexReviewGate } from "@/components/SolvexReviewGate";
 import { SolvexProblemIntake } from "@/components/SolvexProblemIntake";
@@ -7,15 +6,7 @@ import { ProofWorkflowControls } from "@/components/ProofWorkflowControls";
 import { AdminInquiryInbox } from "@/components/AdminInquiryInbox";
 import { OperationalExecutionWorkspace } from "@/components/OperationalExecutionWorkspace";
 
-type TabId = "intake" | "operations" | "terminal" | "evidence" | "review";
-
-const tabs: { id: TabId; label: string; icon: typeof TerminalSquare }[] = [
-  { id: "intake", label: "PROBLEM INTAKE", icon: FileCheck2 },
-  { id: "operations", label: "WORKSPACE", icon: Workflow },
-  { id: "terminal", label: "LIVE TERMINAL", icon: TerminalSquare },
-  { id: "evidence", label: "EVIDENCE", icon: Play },
-  { id: "review", label: "REVIEW GATE", icon: ShieldCheck },
-];
+type Panel = "operations" | "terminal" | "evidence" | "review";
 
 export function UnifiedTerminalWorkspace({
   authenticated,
@@ -24,90 +15,85 @@ export function UnifiedTerminalWorkspace({
   authenticated: boolean;
   role?: string;
 }) {
-  const visibleTabs = authenticated && ["OWNER", "ADMIN"].includes(String(role ?? "").toUpperCase())
-    ? tabs
-    : tabs.filter(tab => tab.id !== "review");
-
-  const [activeTab, setActiveTab] = useState<TabId>(() => {
-    const path = window.location.pathname;
-    if (path === "/intake" || new URLSearchParams(window.location.search).get("tab") === "intake") return "intake";
-    if (path === "/workspace" || new URLSearchParams(window.location.search).get("tab") === "operations") return "operations";
-    if (new URLSearchParams(window.location.search).get("tab") === "evidence") return "evidence";
-    return "terminal";
-  });
+  const canReview = authenticated && ["OWNER", "ADMIN"].includes(String(role ?? "").toUpperCase());
+  const requestedPanel = new URLSearchParams(window.location.search).get("tab");
+  const initiallyOpen: Panel | undefined =
+    requestedPanel === "operations" ? "operations"
+      : requestedPanel === "terminal" ? "terminal"
+        : requestedPanel === "evidence" ? "evidence"
+          : requestedPanel === "review" && canReview ? "review"
+            : undefined;
 
   return (
     <section className="panel" aria-label="Unified SOLVEX customer terminal" style={{ marginTop: 18 }}>
       <div className="panel-topline">
         <div className="panel-title">
           <TerminalSquare size={16} />
-          <span>ONE SOLVEX TERMINAL · CUSTOMER WORKSPACE</span>
+          <span>YOUR SOLVEX WORKSPACE</span>
         </div>
-        <span className="terminal-lifecycle-caption">TENANT-BOUND · FAIL-CLOSED</span>
+        <span className="terminal-lifecycle-caption">ONE WORKSPACE · PROVE BEFORE POWER</span>
       </div>
-      <div
-        role="tablist"
-        aria-label="SOLVEX terminal workspaces"
-        style={{
-          display: "grid",
-          gridTemplateColumns: "repeat(4, minmax(0, 1fr))",
-          gap: 6,
-          padding: 12,
-          borderBottom: "1px solid var(--line)",
-        }}
-      >
-        {visibleTabs.map(({ id, label, icon: Icon }) => {
-          const selected = activeTab === id;
-          return (
-            <button
-              key={id}
-              type="button"
-              role="tab"
-              id={`solvex-tab-${id}`}
-              aria-selected={selected}
-              aria-controls="solvex-terminal-tabpanel"
-              onClick={() => setActiveTab(id)}
-              className={selected ? "button" : "button button-small"}
-              style={{
-                minWidth: 0,
-                justifyContent: "center",
-                opacity: selected ? 1 : 0.72,
-                borderColor: selected ? "var(--accent)" : "var(--line)",
-                fontSize: 10,
-                padding: "10px 6px",
-                whiteSpace: "normal",
-              }}
-            >
-              <Icon size={14} />
-              <span>{label}</span>
-            </button>
-          );
-        })}
+
+      <section aria-labelledby="solvex-main-workspace-title" style={{ padding: 16, minWidth: 0 }}>
+        <div className="panel-title" id="solvex-main-workspace-title" style={{ marginBottom: 12 }}>
+          <FileCheck2 size={16} />
+          <span>START WITH YOUR BUSINESS PROBLEM</span>
+        </div>
+        {role === "OWNER" && <AdminInquiryInbox />}
+        <SolvexProblemIntake />
+      </section>
+
+      <div style={{ borderTop: "1px solid var(--line)", padding: "4px 16px 14px" }}>
+        <p className="terminal-lifecycle-caption" style={{ margin: "10px 0 12px" }}>
+          YOUR WORKFLOW · OPEN A SECTION WHEN YOU NEED IT
+        </p>
+
+        <details className="solvex-workspace-detail" open={initiallyOpen === "operations"}>
+          <summary>
+            <span><Workflow size={15} /> Solution progress</span>
+            <small>Generation and execution status</small>
+          </summary>
+          <div style={{ padding: "12px 0 4px" }}>
+            <OperationalExecutionWorkspace authenticated={authenticated} />
+          </div>
+        </details>
+
+        <details className="solvex-workspace-detail" open={initiallyOpen === "terminal"}>
+          <summary>
+            <span><Play size={15} /> Run and test JIT software</span>
+            <small>Customer-controlled pre-purchase testing</small>
+          </summary>
+          <div style={{ padding: "12px 0 4px" }}>
+            <ProofWorkflowControls authenticated={authenticated} />
+          </div>
+        </details>
+
+        <details className="solvex-workspace-detail" open={initiallyOpen === "evidence"}>
+          <summary>
+            <span><FileCheck2 size={15} /> Evidence and receipts</span>
+            <small>Actual results and supporting records</small>
+          </summary>
+          <div style={{ padding: "12px 0 4px" }}>
+            <ProofStatusPanel />
+          </div>
+        </details>
+
+        {canReview && (
+          <details className="solvex-workspace-detail" open={initiallyOpen === "review"}>
+            <summary>
+              <span><ShieldCheck size={15} /> Approval and release controls</span>
+              <small>Restricted administrative controls</small>
+            </summary>
+            <div style={{ padding: "12px 0 4px" }}>
+              <SolvexReviewGate authenticated={authenticated} role={role} />
+            </div>
+          </details>
+        )}
       </div>
-      <div
-        id="solvex-terminal-tabpanel"
-        role="tabpanel"
-        aria-labelledby={`solvex-tab-${activeTab}`}
-        style={{ padding: 12, minWidth: 0 }}
-      >
-        {activeTab === "intake" && (
-          <>
-            {role === "OWNER" && <AdminInquiryInbox />}
-            <SolvexProblemIntake />
-          </>
-        )}
-        {activeTab === "operations" && (
-          <OperationalExecutionWorkspace authenticated={authenticated} />
-        )}
-        {activeTab === "terminal" && (
-          <ProofWorkflowControls authenticated={authenticated} />
-        )}
-        {activeTab === "evidence" && <ProofStatusPanel />}
-        {activeTab === "review" && <SolvexReviewGate authenticated={authenticated} role={role} />}
-      </div>
-      <div className="terminal-boundary-note" style={{ margin: "0 12px 12px" }}>
+
+      <div className="terminal-boundary-note" style={{ margin: "0 16px 14px" }}>
         <span>CAPABILITY ≠ AUTHORITY ≠ AUTHORIZATION ≠ EXECUTION</span>
-        <span>PROVE BEFORE POWER · PROOF BEFORE PURCHASE</span>
+        <span>INFORMATION ≠ EVIDENCE ≠ PROOF</span>
       </div>
     </section>
   );
