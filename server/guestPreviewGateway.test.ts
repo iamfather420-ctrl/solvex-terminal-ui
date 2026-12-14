@@ -1,7 +1,15 @@
 import { describe, expect, it } from "vitest";
-import { isGuestPreviewGatewayPath } from "./guestPreviewGateway";
+import { isGuestPreviewGatewayHost, isGuestPreviewGatewayPath } from "./guestPreviewGateway";
 
 describe("guest preview gateway route policy", () => {
+  it("accepts the public .com site and terminal .space hostnames", () => {
+    for (const host of ["uarefake.com", "www.uarefake.com", "uarefake.space", "www.uarefake.space"]) {
+      expect(isGuestPreviewGatewayHost(host)).toBe(true);
+    }
+  });
+  it("rejects untrusted hosts", () => {
+    expect(isGuestPreviewGatewayHost("evil.example")).toBe(false);
+  });
   it("allows anonymous identity registration", () => {
     expect(isGuestPreviewGatewayPath("/identity")).toBe(true);
   });
