@@ -1,11 +1,8 @@
 import { useEffect, useState } from "react";
-import { CheckCircle2, CircleDot, FileCheck2, LockKeyhole, LogOut, ShieldCheck, Workflow } from "lucide-react";
+import { CheckCircle2, CircleDot, FileCheck2, LockKeyhole, LogOut, ShieldCheck, UserRound, Workflow } from "lucide-react";
 import { startLogin } from "@/const";
-import { SolvexProblemIntake } from "@/components/SolvexProblemIntake";
-import { ProofStatusPanel } from "@/components/ProofStatusPanel";
-import { ProofWorkflowControls } from "@/components/ProofWorkflowControls";
-import { AdminInquiryInbox } from "@/components/AdminInquiryInbox";
-import { OperationalExecutionWorkspace } from "@/components/OperationalExecutionWorkspace";
+import { UnifiedTerminalWorkspace } from "@/components/UnifiedTerminalWorkspace";
+import { signOutNeonAuthSession } from "@/components/useNeonAuthClient";
 
 type TenantSession = {
   user?: { email?: string };
@@ -112,6 +109,14 @@ export default function Home() {
           </span>
         </a>
         <div className="uarefake-header-right">
+          <a
+            className="uarefake-header-button hidden sm:inline-flex"
+            href="https://uarefake.com"
+            target="_blank"
+            rel="noopener noreferrer"
+          >
+            Public Storefront
+          </a>
           <span className={`uarefake-session ${authenticated ? "is-verified" : "is-observer"}`}>
             <span className="uarefake-session-dot" />
             {sessionLoading ? "CHECKING SESSION" : authenticated ? "TENANT VERIFIED" : "OBSERVER"}
@@ -119,11 +124,24 @@ export default function Home() {
           {authenticated ? (
             <>
               <span className="uarefake-user" title={identity}>{identity}</span>
-              <a className="uarefake-header-button" href="/api/logout"><LogOut size={14} /> Sign out</a>
+              <button className="uarefake-header-button" type="button" onClick={async () => {
+                try { await signOutNeonAuthSession(); }
+                catch (error) { console.error("[SOLVEX sign-out] Neon Auth session could not be ended", error); }
+                window.location.assign("/api/logout");
+              }}><LogOut size={14} /> Sign out</button>
             </>
           ) : (
             <button className="uarefake-header-button uarefake-header-primary" onClick={() => startLogin()}>
               <LockKeyhole size={14} /> Sign in
+            </button>
+          )}
+          {(
+            <button
+              className="uarefake-header-button uarefake-header-primary uarefake-header-guest"
+              type="button"
+              onClick={() => window.location.assign("/guest-preview")}
+            >
+              <UserRound size={14} /> Enter as guest
             </button>
           )}
         </div>
@@ -178,11 +196,7 @@ export default function Home() {
         </section>
 
         {sessionError && <p className="status-text status-blocked" role="alert">{sessionError}</p>}
-        {(session?.tenant?.role === "OWNER" || session?.tenant?.role === "ADMIN") && <AdminInquiryInbox />}
-        <SolvexProblemIntake />
-        <OperationalExecutionWorkspace authenticated={authenticated} />
-        <ProofWorkflowControls authenticated={authenticated} />
-        <ProofStatusPanel />
+        <UnifiedTerminalWorkspace authenticated={authenticated} role={session?.tenant?.role} />
 
         <section className="terminal-lifecycle panel">
           <div className="panel-topline">
@@ -226,9 +240,6 @@ export default function Home() {
 
         <footer className="uarefake-footer">
           <span><FileCheck2 size={13} /> SOLVEX · INFINITE SPACE SOLUTION ENGINE</span>
-          {import.meta.env.VITE_SOLVEX_GUEST_EXPERIMENT === "true" && (
-            <a href="/guest-preview">GUEST IDENTITY EXPERIMENT</a>
-          )}
           <span>HUMAN ROOT OF TRUST · FAIL-CLOSED BY DEFAULT</span>
         </footer>
       </main>

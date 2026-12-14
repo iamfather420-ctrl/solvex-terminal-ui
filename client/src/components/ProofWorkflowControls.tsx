@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
-import { AlertCircle, Play, RefreshCw, ShieldCheck } from "lucide-react";
+import { AlertCircle, CheckCircle2, Circle, LoaderCircle, Play, RefreshCw, ShieldCheck } from "lucide-react";
 
 type Problem = {
   id: string;
@@ -13,12 +13,18 @@ type Stage = {
   stage_name: string;
   status: string;
   reason?: string | null;
+  duration_ms?: number | null;
+  source_sha256?: string | null;
+  recorded_at?: string | null;
+  customer_evidence?: Record<string, unknown>;
 };
 type Job = {
   id?: string;
   status?: string;
   stages?: Stage[];
   source_sha256?: string | null;
+  started_at?: string | null;
+  finished_at?: string | null;
 };
 type ApiPayload = {
   state?: string;
@@ -29,6 +35,9 @@ type ApiPayload = {
   job?: Job;
   trial_scope?: string;
   worker_readiness?: { status?: string };
+  worker_state?: string;
+  worker_failure_stage?: string;
+  worker_missing?: string[];
   production_release_authorized?: boolean;
   delivery_authorized?: boolean;
 };
@@ -44,12 +53,56 @@ async function readApi(response: Response): Promise<ApiPayload> {
     throw new Error(`Enterprise API returned a non-JSON response (HTTP ${response.status}, ${contentType}). The gateway did not return an enterprise receipt.`);
   }
   if (!response.ok) {
-    throw new Error(payload.message || payload.reason || payload.state || `Enterprise request failed (HTTP ${response.status}).`);
+    const base = payload.message || payload.reason || payload.state || `Enterprise request failed (HTTP ${response.status}).`;
+    const diagnostics = [
+      payload.worker_state ? `Worker state: ${payload.worker_state}` : "",
+      payload.worker_failure_stage ? `Worker failure stage: ${payload.worker_failure_stage}` : "",
+      payload.worker_missing?.length ? `Missing or invalid worker configuration: ${payload.worker_missing.join(", ")}` : "",
+    ].filter(Boolean);
+    throw new Error([base, ...diagnostics].join(" — "));
   }
   return payload;
 }
 
 const terminalStates = new Set(["FAILED", "BLOCKED", "REVIEW_REQUIRED", "HUMAN_REVIEW_ACCEPTED", "HUMAN_REVIEW_REJECTED"]);
+const SAFE_TERMINAL_EVIDENCE_KEYS = [
+  "kinetic_execution",
+  "candidate_attached",
+  "kinetic_engine_status",
+  "kinetic_problem_id",
+  "kinetic_job_id",
+  "kinetic_jit_artifact_sha256",
+  "jit_artifact_readback_verified",
+  "jit_artifact_source_bytes",
+  "jit_artifact_source_sha256",
+  "jit_artifact_execution_verified",
+  "jit_artifact_execution_state",
+  "jit_artifact_sha256",
+  "jit_artifact_problem_id",
+  "jit_artifact_execution_boundary",
+  "jit_artifact_valid_record_outcome",
+  "jit_artifact_invalid_record_outcome",
+  "jit_artifact_required_entity_count",
+  "jit_artifact_missing_field_rejected",
+  "jit_artifact_valid_duration_ms",
+  "jit_artifact_invalid_duration_ms",
+  "verification_status",
+  "payload_sha256",
+  "bytes",
+  "customer_text_stored_in_evidence",
+] as const;
+
+function terminalEvidenceLines(evidence?: Record<string, unknown>): string[] {
+  if (!evidence || typeof evidence !== "object" || Array.isArray(evidence)) return [];
+  return SAFE_TERMINAL_EVIDENCE_KEYS.flatMap(key => {
+    const value = evidence[key];
+    if (typeof value === "string" || typeof value === "number" || typeof value === "boolean") {
+      return [`  ${key}: ${String(value).slice(0, 240)}`];
+    }
+    return [];
+  });
+}
+
 
 export function ProofWorkflowControls({ authenticated }: { authenticated: boolean }) {
   const [problems, setProblems] = useState<Problem[]>([]);
@@ -99,10 +152,25 @@ export function ProofWorkflowControls({ authenticated }: { authenticated: boolea
 
   useEffect(() => { void load(); }, [load]);
   useEffect(() => {
-    if (!authenticated || !active) return;
-    const timer = window.setInterval(() => { void load(true); }, 8000);
-    return () => window.clearInterval(timer);
-  }, [authenticated, active, load]);
+    const jobId = selected?.solution_job_id;
+    if (!authenticated || !active || !jobId) return;
+    let stopped = false;
+    const refreshCurrentJob = async () => {
+      try {
+        const response = await fetch(`/api/enterprise/solution-jobs/${encodeURIComponent(jobId)}`, {
+          credentials: "include",
+          cache: "no-store",
+        });
+        const payload = await readApi(response);
+        if (!stopped) setJobs(current => ({ ...current, [jobId]: payload.job ?? {} }));
+      } catch {
+        // Keep the last authenticated receipt snapshot visible during a transient poll failure.
+      }
+    };
+    void refreshCurrentJob();
+    const timer = window.setInterval(() => { void refreshCurrentJob(); }, 1200);
+    return () => { stopped = true; window.clearInterval(timer); };
+  }, [authenticated, active, selected?.solution_job_id]);
 
   const startTrial = async () => {
     if (!selected || starting) return;
@@ -119,6 +187,22 @@ export function ProofWorkflowControls({ authenticated }: { authenticated: boolea
       const payload = await readApi(response);
       setNotice(`Customer trial accepted: ${payload.state || "DISPATCHED"}. Job ${payload.job_id || "created"}. Production release, delivery, and payment remain unauthorized.`);
       await load(true);
+      if (payload.job_id) {
+        setProblems(current => current.map(problem => problem.id === selected.id
+          ? { ...problem, solution_job_id: payload.job_id, solution_job_status: "QUEUED" }
+          : problem));
+        setJobs(current => ({ ...current, [payload.job_id as string]: current[payload.job_id as string] ?? { status: "QUEUED" } }));
+        try {
+          const jobResponse = await fetch(`/api/enterprise/solution-jobs/${encodeURIComponent(payload.job_id)}`, {
+            credentials: "include",
+            cache: "no-store",
+          });
+          const jobPayload = await readApi(jobResponse);
+          setJobs(current => ({ ...current, [payload.job_id as string]: jobPayload.job ?? {} }));
+        } catch {
+          // The active-job poll will retry; dispatch acceptance remains distinct from readback.
+        }
+      }
     } catch (cause) {
       setError(cause instanceof Error ? cause.message : "Customer trial was not confirmed.");
     } finally {
@@ -127,7 +211,14 @@ export function ProofWorkflowControls({ authenticated }: { authenticated: boolea
   };
 
   const stages = Array.isArray(selectedJob?.stages) ? selectedJob.stages : [];
+  const passedStages = stages.filter(stage => stage.status === "PASSED").length;
+  const runningStage = stages.find(stage => stage.status === "RUNNING");
+  const stoppedStage = stages.find(stage => stage.status === "FAILED" || stage.status === "BLOCKED");
   const hasJob = Boolean(selected?.solution_job_id);
+  const jobStatus = selectedJob?.status ?? selected?.solution_job_status ?? "";
+  // A queued job already has its 21-stage receipt rows, but has not yet been
+  // dispatched. Keep the customer start control available for that exact job.
+  const canStartTrial = Boolean(selected) && (!hasJob || jobStatus === "QUEUED");
 
   return (
     <section className="panel" aria-label="SOLVEX customer candidate trial" style={{ marginTop: 16 }}>
@@ -160,10 +251,10 @@ export function ProofWorkflowControls({ authenticated }: { authenticated: boolea
                     <p className="status-text">Intake: {selected.status}</p>
                   </div>
                 )}
-                {!hasJob && selected && (
+                {canStartTrial && selected && (
                   <div style={{ display: "grid", gap: 8 }}>
-                    <p className="status-text">No candidate job is attached yet. Starting a trial uses the verified tenant session and the problem already persisted for this tenant.</p>
-                    <button className="button button-small" type="button" disabled={starting} onClick={() => void startTrial()}><Play size={13} /> {starting ? "STARTING CUSTOMER TRIAL…" : "START SOLUTION + BOUNDED TEST"}</button>
+                    <p className="status-text">{hasJob ? "A candidate job is queued with its 21 stages initialized. Start dispatches this existing job; it does not create a duplicate." : "No candidate job is attached yet. Starting a trial uses the verified tenant session and the problem already persisted for this tenant."}</p>
+                    <button className="button" type="button" disabled={starting} onClick={() => void startTrial()}><Play size={15} /> {starting ? "STARTING CUSTOMER TRIAL…" : hasJob ? "START BOUNDED TEST" : "START SOLUTION + BOUNDED TEST"}</button>
                   </div>
                 )}
                 {hasJob && (
@@ -171,19 +262,83 @@ export function ProofWorkflowControls({ authenticated }: { authenticated: boolea
                     <span className="terminal-status-label">SOLUTION JOB</span>
                     <strong>{selectedJob?.status ?? selected?.solution_job_status ?? "LOADING"}</strong>
                     {selectedJob?.source_sha256 && <p className="status-text" style={{ overflowWrap: "anywhere" }}>Candidate SHA-256: {selectedJob.source_sha256}</p>}
-                    <p className="status-text">The exact job is read back from the enterprise service. A stage is shown only when its receipt is returned.</p>
+                    <p className="status-text">The exact job and every stage state are read back from the enterprise service. A stage is checked off only after its receipt is persisted and returned.</p>
                   </div>
                 )}
+                <section aria-label="Live SOLVEX execution terminal" style={{ border: "1px solid var(--line-strong)", borderRadius: 8, overflow: "hidden", background: "#080d0c", marginTop: 12 }}>
+                  <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 10, padding: "10px 12px", background: "#111a17", borderBottom: "1px solid var(--line)", fontFamily: "ui-monospace, monospace", fontSize: 10, letterSpacing: ".08em" }}>
+                    <span style={{ color: "var(--lime, #c7f36b)" }}>SOLVEX · LIVE EXECUTION TERMINAL</span>
+                    <span style={{ color: selectedJob?.status === "RUNNING" ? "var(--lime, #c7f36b)" : "var(--muted)" }}>{selectedJob?.status ?? "AWAITING JOB"}</span>
+                  </div>
+                  <pre style={{ margin: 0, padding: 14, maxHeight: 340, overflow: "auto", whiteSpace: "pre-wrap", overflowWrap: "anywhere", color: "#d8e5dc", font: "11px/1.75 ui-monospace, SFMono-Regular, Menlo, monospace" }}>
+                    {[
+                      "SOLVEX SERVER-RECORDED EXECUTION STREAM",
+                      "PROVE BEFORE POWER",
+                      selectedJob?.id || selected?.solution_job_id ? `JOB_ID  ${selectedJob?.id ?? selected?.solution_job_id}` : "JOB_ID  awaiting customer trial",
+                      `JOB_STATE  ${selectedJob?.status ?? selected?.solution_job_status ?? "NOT_STARTED"}`,
+                      selectedJob?.source_sha256 ? `CANDIDATE_SHA256  ${selectedJob.source_sha256}` : "CANDIDATE_SHA256  not assigned",
+                      "",
+                      ...stages.flatMap(stage => {
+                        const stamp = stage.recorded_at ? new Date(stage.recorded_at).toISOString() : "not-recorded";
+                        const rows = [`[${stamp}] STAGE ${String(stage.stage_number).padStart(2, "0")} ${stage.stage_name} :: ${stage.status}`];
+                        if (typeof stage.duration_ms === "number") rows.push(`  duration_ms: ${stage.duration_ms}`);
+                        if (stage.source_sha256) rows.push(`  source_sha256: ${stage.source_sha256}`);
+                        if (stage.reason) rows.push(`  reason: ${stage.reason.slice(0, 500)}`);
+                        rows.push(...terminalEvidenceLines(stage.customer_evidence));
+                        return rows;
+                      }),
+                      stages.length ? "" : "Waiting for persisted worker-stage receipts.",
+                      stoppedStage ? `PIPELINE_STOPPED  stage_${stoppedStage.stage_number}  ${stoppedStage.status}` : selectedJob?.status === "RUNNING" ? "PIPELINE  RUNNING · polling authoritative job receipts" : "PIPELINE  no active execution reported",
+                      "RELEASE_AUTHORIZATION  WITHHELD",
+                      "INDEPENDENT_VERIFICATION  separate gate; never inferred from candidate-stage output",
+                    ].join("\\n")}
+                  </pre>
+                  <div style={{ borderTop: "1px solid var(--line)", padding: "8px 12px", color: "var(--muted)", fontSize: 10, lineHeight: 1.5 }}>
+                    Read-only view of tenant-scoped job and persisted stage evidence. It displays bounded JIT validator execution receipts from the signed worker without exposing JIT source or granting release authority.
+                  </div>
+                </section>
                 {stages.length > 0 && (
                   <div style={{ display: "grid", gap: 0, borderTop: "1px solid var(--line)" }}>
-                    <div className="panel-title" style={{ padding: "12px 0" }}>LIVE CANDIDATE TEST RECEIPTS · {stages.length}</div>
-                    {stages.map(stage => (
-                      <div key={stage.stage_number} style={{ display: "grid", gridTemplateColumns: "28px minmax(0,1fr) auto", gap: 8, alignItems: "start", padding: "9px 0", borderTop: "1px solid var(--line)" }}>
-                        <span className="status-text">{String(stage.stage_number).padStart(2, "0")}</span>
-                        <div><strong style={{ fontSize: 11 }}>{stage.stage_name}</strong>{stage.reason && <p className="status-text">{stage.reason}</p>}</div>
-                        <span className="status-text">{stage.status}</span>
-                      </div>
-                    ))}
+                    <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 10, padding: "12px 0" }}>
+                      <div className="panel-title">LIVE CANDIDATE TEST · 21 ORDERED STAGES</div>
+                      <strong className="status-text">{passedStages}/21 PASSED</strong>
+                    </div>
+                    <div style={{ height: 4, background: "var(--line)", borderRadius: 4, overflow: "hidden" }}>
+                      <div style={{ width: `${(passedStages / 21) * 100}%`, height: "100%", background: "var(--success, #39b980)", transition: "width 180ms ease" }} />
+                    </div>
+                    {selectedJob?.status === "RUNNING" && !runningStage && !stoppedStage && (
+                      <p className="status-text" role="status" style={{ padding: "10px 0" }}>CANDIDATE PREPARATION · Waiting for Stage 1 to begin.</p>
+                    )}
+                    {stages.map(stage => {
+                      const passed = stage.status === "PASSED";
+                      const running = stage.status === "RUNNING";
+                      const blocked = stage.status === "BLOCKED" || stage.status === "FAILED";
+                      return (
+                        <div key={stage.stage_number} style={{ display: "grid", gridTemplateColumns: "24px minmax(0,1fr) auto", gap: 9, alignItems: "start", padding: "10px 0", borderTop: "1px solid var(--line)" }}>
+                          <span aria-label={passed ? "Receipt passed" : running ? "Stage running" : blocked ? "Stage blocked" : "Not started"} style={{ color: passed ? "var(--success, #39b980)" : blocked ? "var(--danger, #e36b6b)" : running ? "var(--accent)" : "var(--muted)", paddingTop: 1 }}>
+                            {passed ? <CheckCircle2 size={17} /> : running ? <LoaderCircle size={17} className="animate-spin" /> : blocked ? <AlertCircle size={17} /> : <Circle size={17} />}
+                          </span>
+                          <div style={{ minWidth: 0 }}>
+                            <strong style={{ fontSize: 11 }}>{String(stage.stage_number).padStart(2, "0")} · {stage.stage_name}</strong>
+                            {running && <p className="status-text" role="status">RUNNING · Awaiting this stage's completion receipt.</p>}
+                            {stage.reason && <p className="status-text">{stage.reason}</p>}
+                            {stage.recorded_at && (
+                              <p className="status-text" style={{ overflowWrap: "anywhere" }}>
+                                RECEIPT {passed ? "CONFIRMED" : "RECORDED"} · {new Date(stage.recorded_at).toLocaleString()}
+                                {typeof stage.duration_ms === "number" ? ` · ${stage.duration_ms} ms` : ""}
+                              </p>
+                            )}
+                            {stage.source_sha256 && (
+                              <p className="status-text" style={{ overflowWrap: "anywhere" }}>SOURCE SHA-256 · {stage.source_sha256}</p>
+                            )}
+                          </div>
+                          <span className="status-text" style={{ color: passed ? "var(--success, #39b980)" : blocked ? "var(--danger, #e36b6b)" : running ? "var(--accent)" : "var(--muted)", whiteSpace: "nowrap" }}>
+                            {passed ? "CHECKED OFF" : running ? "IN PROGRESS" : stage.status}
+                          </span>
+                        </div>
+                      );
+                    })}
+                    {stoppedStage && <p className="status-text status-blocked" role="alert">Pipeline stopped at Stage {stoppedStage.stage_number}. Later stages remain NOT_STARTED.</p>}
                   </div>
                 )}
                 {hasJob && stages.length === 0 && <p className="status-text">The job exists, but stage receipts have not yet been returned. Refreshing automatically while the job is active.</p>}

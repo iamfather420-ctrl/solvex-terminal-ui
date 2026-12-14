@@ -137,6 +137,7 @@ export function createApiApp() {
   app.get("/api/health", (_req, res) => res.json({ status: "ok", service: "shared-workspace", runner: process.env.WORKSPACE_ROOT ? "configured" : "waiting" }));
   app.get("/api/platform/config.js", (_req, res) => res.set("Cache-Control", "no-store").type("application/javascript").send(publicPlatformScript()));
   registerStorageProxy(app);
+  registerStorageProxy(app);
   app.get("/api/terminal/stream/:id", async (req, res) => {
     let user: Awaited<ReturnType<typeof authenticate>>;
     try { user = await authenticate(req); } catch { return res.status(401).end(); }

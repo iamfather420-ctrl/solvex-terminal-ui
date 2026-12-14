@@ -115,44 +115,27 @@ export async function listEnterpriseCustomerProblems(tenantId: string): Promise<
     }
     return {
       id: row.id, title: row.title, description: row.description, industry: row.industry,
-      constraints: row.constraints as string[], status: row.status, created_at: row.created_at,
+      constraints: row.constraints as string[], status: row.status, created_at: new Date(String(row.created_at)).toISOString(),
     };
   });
 }
 
 
 /** Generation/retrieval only. It does not authorize production or publish anything. */
-export async function retrieveSolvexJitArtifact(input: SolvexProblemInput): Promise<{
-  artifact: SolvexJitArtifact;
-  engine: Record<string, unknown>;
-  solution: Record<string, unknown>;
-  status: string;
-  proofTerminal: Record<string, unknown>;
-  independentVerifier: Record<string, unknown>;
-}> {
-  const body = await request("/kinetic/solve", { method: "POST", body: JSON.stringify(input) });
-  const object = (value: unknown): Record<string, unknown> =>
-    value && typeof value === "object" && !Array.isArray(value) ? value as Record<string, unknown> : {};
-  const status = typeof body.status === "string" ? body.status : "UNKNOWN";
-  return {
-    artifact: asArtifact(body),
-    engine: object(body.universalEngine),
-    solution: object(body.solution),
-    status,
-    proofTerminal: object(body.jitProofTerminal),
-    independentVerifier: object(body.independentVerifier),
-  };
-}
-
-/** Exact-artifact execution only. The Full-Build route recomputes the digest. */
-export async function executeSolvexJitArtifact(input: { artifact: SolvexJitArtifact; record: Record<string, unknown> }): Promise<Record<string, unknown>> {
-  void input;
+/** JIT generation is owned by the signed enterprise worker, never by the terminal service. */
+export async function retrieveSolvexJitArtifact(_input: SolvexProblemInput): Promise<{ artifact: SolvexJitArtifact; engine: Record<string, unknown>; status: string }> {
   throw new SolvexAdapterError(
-    "EXACT_ARTIFACT_EXECUTION_UNAVAILABLE: the existing Kinetic service does not expose /kinetic/jit/execute; /kinetic/execute regenerates a solution and cannot be used as exact-artifact execution.",
+    "SIGNED_ENTERPRISE_WORKER_DISPATCH_REQUIRED: JIT generation must run through the tenant-scoped enterprise worker; the terminal does not hold Kinetic execution credentials.",
   );
 }
 
-/** Invokes the real Kinetic execution/verification path and binds its generated artifact digest. */
+/** Exact-artifact execution is owned by the signed enterprise worker and recorded in Stage 6. */
+export async function executeSolvexJitArtifact(_input: { artifact: SolvexJitArtifact; record: Record<string, unknown> }): Promise<Record<string, unknown>> {
+  throw new SolvexAdapterError(
+    "SIGNED_ENTERPRISE_WORKER_DISPATCH_REQUIRED: exact JIT execution must run through the tenant-scoped enterprise worker; the terminal does not hold Kinetic execution credentials.",
+  );
+}
+
 export async function runSolvexVerification(input: SolvexProblemInput & { expectedArtifactSha256?: string }) {
   const body = await request("/kinetic/execute", {
     method: "POST",

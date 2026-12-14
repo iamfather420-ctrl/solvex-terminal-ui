@@ -21,7 +21,7 @@ type PreviewReceipt = {
 const env = import.meta.env as unknown as Record<string, string | undefined>;
 const authUrl = env.VITE_SOLVEX_GUEST_AUTH_URL ?? "";
 const dataApiUrl = (env.VITE_SOLVEX_GUEST_DATA_API_URL ?? "").replace(/\/$/, "");
-const experimentEnabled = env.VITE_SOLVEX_GUEST_EXPERIMENT === "true" && Boolean(authUrl && dataApiUrl);
+const experimentEnabled = Boolean(authUrl && dataApiUrl);
 
 export default function GuestPreview() {
   const auth = useMemo(() => {
@@ -56,7 +56,7 @@ export default function GuestPreview() {
       if (!token) throw new Error("Neon did not return an anonymous guest token.");
       const registerResponse = await fetch(`${dataApiUrl}/rpc/register_guest_visitor`, {
         method: "POST",
-        headers: { Authorization: `Bearer ${token}`, "Content-Type": "application/json", Accept: "application/json" },
+        headers: { Authorization: `Bearer ${token}`, "Content-Type": "application/json", Accept: "application/json", "Content-Profile": "solvex_guest_api" },
         body: "{}",
         cache: "no-store",
       });
@@ -67,7 +67,7 @@ export default function GuestPreview() {
 
       const verifyResponse = await fetch(
         `${dataApiUrl}/guest_visitors?select=id,tenant_id,expires_at&limit=1`,
-        { headers: { Authorization: `Bearer ${token}`, Accept: "application/json" }, cache: "no-store" },
+        { headers: { Authorization: `Bearer ${token}`, Accept: "application/json", "Accept-Profile": "solvex_guest_api" }, cache: "no-store" },
       );
       const verifyBody = await verifyResponse.json().catch(() => null);
       if (!verifyResponse.ok) throw new Error(verifyBody?.message || `Guest isolation read-back failed (HTTP ${verifyResponse.status}).`);
@@ -79,7 +79,7 @@ export default function GuestPreview() {
       setGuestToken(token);
       setStatus("Guest identity created and read back through Neon Data API. Tenant RLS is active.");
     } catch (cause) {
-      setError(cause instanceof Error ? cause.message : "Guest identity experiment failed.");
+      setError(cause instanceof Error ? cause.message : "Guest identity setup failed.");
     } finally {
       setBusy(false);
     }
@@ -143,17 +143,17 @@ export default function GuestPreview() {
         </a>
         <div className="mt-8 flex items-center gap-3 text-cyan-300">
           <Fingerprint size={22} />
-          <p className="text-xs font-semibold uppercase tracking-[0.22em]">SOLVEX · Guest preview</p>
+          <p className="text-xs font-semibold uppercase tracking-[0.22em]">SOLVEX · Guest testing</p>
         </div>
-        <h1 className="mt-3 text-3xl font-semibold">Isolated guest workspace</h1>
+        <h1 className="mt-3 text-3xl font-semibold">Enter as a guest</h1>
         <p className="mt-3 text-sm leading-6 text-slate-400">
-          Create a temporary guest identity, then test an approved marketplace artifact in an isolated QuickJS preview.
-          Guest testing never grants purchase, release, or source access.
+          Anyone can enter as a guest — no account, email address, invitation, or company membership is required.
+          Create a temporary isolated identity. Product testing is available when an approved solution is listed; guest access never grants purchase, release, or source access.
         </p>
 
         {!experimentEnabled ? (
           <div className="mt-7 rounded-xl border border-amber-800 bg-amber-950/30 p-4 text-sm text-amber-200" role="status">
-            Guest preview is not enabled on this deployment. The Neon guest identity experiment is not connected to this build.
+            Guest identity service is not configured on this deployment. Public guest entry requires the anonymous identity and Data API endpoints.
           </div>
         ) : (
           <>
@@ -168,7 +168,7 @@ export default function GuestPreview() {
               disabled={busy}
               className="mt-7 w-full rounded-lg bg-cyan-600 px-4 py-3 font-semibold text-white hover:bg-cyan-500 disabled:cursor-wait disabled:opacity-50"
             >
-              {busy ? "Creating isolated guest identity…" : visitor ? "Refresh guest identity" : "Start guest identity"}
+              {busy ? "Creating isolated guest identity…" : visitor ? "Refresh guest identity" : "Continue as guest"}
             </button>
 
             {visitor && (

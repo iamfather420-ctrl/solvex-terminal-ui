@@ -42,14 +42,14 @@ export function AdminInquiryInbox() {
     <section className="panel admin-inquiry-inbox" aria-label="Owner business inquiry inbox">
       <div className="panel-topline">
         <div className="panel-title">
-          <span className="panel-index">ADMIN</span>
+          <span className="panel-index">OWNER</span>
           <Inbox size={16} />
           <span>BUSINESS INQUIRY INBOX</span>
         </div>
         <span className="admin-inbox-unread"><Bell size={13} /> {unreadCount} UNREAD</span>
       </div>
       <div className="admin-inbox-toolbar">
-        <p>Private to the verified SOLVEX owner/admin account. Notifications are delivered inside this site; no email delivery is required.</p>
+        <p>Private to the verified SOLVEX platform owner. Customer tenant administrators cannot access this site-wide inbox.</p>
         <button type="button" className="uarefake-header-button" onClick={() => void query.refetch()} disabled={query.isFetching}>
           <RefreshCw size={13} /> {query.isFetching ? "Refreshing…" : "Refresh"}
         </button>

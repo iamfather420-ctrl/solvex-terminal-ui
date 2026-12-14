@@ -1,5 +1,6 @@
 import { useEffect, useState, type FormEvent } from "react";
 import { AlertTriangle, ArrowUpRight, LockKeyhole, RefreshCw, ShieldCheck } from "lucide-react";
+import { signOutNeonAuthSession } from "./useNeonAuthClient";
 
 type TenantSession = {
   user?: { email?: string };
@@ -12,6 +13,7 @@ type Problem = {
   created_at: string;
   solution_job_id?: string | null;
   solution_job_status?: string | null;
+  customer_trial_available?: boolean;
 };
 type JobView = {
   state?: string;
@@ -49,6 +51,7 @@ export function SolvexProblemIntake() {
   const [error, setError] = useState("");
   const [notice, setNotice] = useState("");
   const [busy, setBusy] = useState(false);
+  const [trialBusyId, setTrialBusyId] = useState<string | null>(null);
 
   async function load(silent = false) {
     if (!silent) setLoading(true);
@@ -93,30 +96,43 @@ export function SolvexProblemIntake() {
         credentials: "include",
         cache: "no-store",
       });
-      const readyBody = await readJson<{ status?: string; detail?: string; message?: string }>(readyResponse);
-      const isReady = readyResponse.ok && readyBody.status === "ready";
+      const readyBody = await readJson<{ status?: string; detail?: string; message?: string; intake?: { status?: string; reason?: string } }>(readyResponse);
+      // Intake requires durable tenant persistence, not a healthy execution worker.
+      // The overall readiness endpoint may be 503 while the independent intake gate is ready.
+      const isReady = readyBody.intake?.status === "ready";
       setReady(isReady);
       setReadinessDetail(
         isReady
-          ? "Tenant-scoped persistence is ready."
-          : readyBody.detail || readyBody.message || `Persistence readiness is blocked (HTTP ${readyResponse.status}).`,
+          ? "Tenant-scoped problem intake persistence is ready."
+          : readyBody.intake?.reason
+            ? `Tenant-scoped intake persistence is blocked (${readyBody.intake.reason}).`
+            : readyBody.detail || readyBody.message || `Intake persistence readiness could not be confirmed (HTTP ${readyResponse.status}).`,
       );
 
-      const listResponse = await fetch("/api/enterprise/problems?limit=20", {
-        credentials: "include",
-        cache: "no-store",
-      });
-      if (!listResponse.ok) {
-        throw new Error(`Tenant problem history could not be read (HTTP ${listResponse.status}).`);
-      }
-      const listBody = await readJson<{ problems?: Problem[] }>(listResponse);
-      const nextProblems = Array.isArray(listBody.problems) ? listBody.problems : [];
-      setProblems(nextProblems);
-      if (cachedReceipt && nextProblems.some(problem => problem.id === cachedReceipt!.problem.id)) {
-        window.sessionStorage.removeItem("solvex:last-problem-receipt");
-        setSubmissionReceipt(null);
-      } else {
+      let nextProblems: Problem[] = [];
+      try {
+        const listResponse = await fetch("/api/enterprise/problems?limit=20", {
+          credentials: "include",
+          cache: "no-store",
+        });
+        if (!listResponse.ok) {
+          throw new Error(`Tenant problem history could not be read (HTTP ${listResponse.status}).`);
+        }
+        const listBody = await readJson<{ problems?: Problem[] }>(listResponse);
+        nextProblems = Array.isArray(listBody.problems) ? listBody.problems : [];
+        setProblems(nextProblems);
+        if (cachedReceipt && nextProblems.some(problem => problem.id === cachedReceipt!.problem.id)) {
+          window.sessionStorage.removeItem("solvex:last-problem-receipt");
+          setSubmissionReceipt(null);
+        } else {
+          setSubmissionReceipt(cachedReceipt);
+        }
+      } catch (historyError) {
+        // History readback is useful but must not override a successful intake
+        // database probe or prevent a new durable submission.
+        setProblems([]);
         setSubmissionReceipt(cachedReceipt);
+        setError(historyError instanceof Error ? historyError.message : "Tenant problem history could not be read.");
       }
 
       const sessionBoundary = await fetch("/api/enterprise/session", { credentials: "include", cache: "no-store" });
@@ -200,6 +216,35 @@ export function SolvexProblemIntake() {
       setError(cause instanceof Error ? cause.message : "Submission failed.");
     } finally {
       setBusy(false);
+    }
+  };
+
+  const startCustomerTrial = async (problem: Problem) => {
+    if (!session || !problem.customer_trial_available) return;
+    setTrialBusyId(problem.id);
+    setError("");
+    setNotice("");
+    try {
+      const response = await fetch("/api/enterprise/problems/" + encodeURIComponent(problem.id) + "/customer-trial", {
+        method: "POST",
+        credentials: "include",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({}),
+      });
+      const payload = await readJson<{ state?: string; job_id?: string; job_status?: string; message?: string }>(response);
+      if (!response.ok || !["CUSTOMER_TRIAL_DISPATCHED", "CUSTOMER_TRIAL_ALREADY_ACTIVE"].includes(payload.state ?? "")) {
+        throw new Error(payload.message || payload.state || "Customer trial was not confirmed (HTTP " + response.status + ").");
+      }
+      setNotice(
+        payload.state === "CUSTOMER_TRIAL_DISPATCHED"
+          ? "Customer-controlled trial dispatched. Job " + (payload.job_id ?? "confirmed") + " is running; candidate verification and release remain separate and blocked until proven."
+          : "A customer trial job already exists (" + (payload.job_status ?? "status unavailable") + "). No duplicate job was created; release remains blocked.",
+      );
+      await load(true);
+    } catch (cause) {
+      setError(cause instanceof Error ? cause.message : "Customer-controlled trial could not be started.");
+    } finally {
+      setTrialBusyId(null);
     }
   };
 
@@ -304,7 +349,7 @@ export function SolvexProblemIntake() {
         {problems.length > 0 && (
           <div className="terminal-problem-history">
             <div className="panel-title">TENANT-SCOPED PROBLEM RECORDS <span>{problems.length} SHOWN</span></div>
-            <p className="status-text">{engineBoundary} Submission does not start a solution job.</p>
+            <p className="status-text">{engineBoundary} Submission is separate from trial authorization. The submitting customer can explicitly start a bounded pre-purchase trial.</p>
             {problems.map(problem => {
               const label = problem.status === "RECEIVED" || problem.status === "IN_REVIEW"
                 ? "PENDING_REVIEW"
@@ -325,6 +370,21 @@ export function SolvexProblemIntake() {
                         ? ` · evidence ${proof?.state ?? "UNVERIFIED"} · release ${job?.publication_authorization ?? "NOT_GRANTED"}`
                         : ""}
                     </small>
+                    {problem.customer_trial_available && (!problem.solution_job_id || problem.solution_job_status === "QUEUED") && (
+                      <div style={{ marginTop: 10 }}>
+                        <p className="status-text" style={{ marginBottom: 8 }}>
+                          Starting authorizes a bounded pre-purchase candidate test only. It does not authorize production access, purchase, publication, or release.
+                        </p>
+                        <button
+                          className="button button-primary"
+                          type="button"
+                          onClick={() => void startCustomerTrial(problem)}
+                          disabled={trialBusyId !== null || loading || !ready}
+                        >
+                          {trialBusyId === problem.id ? "Starting bounded trial…" : "Start bounded pre-purchase trial"}
+                        </button>
+                      </div>
+                    )}
                   </div>
                   <span>{label}</span>
                 </div>
@@ -333,7 +393,11 @@ export function SolvexProblemIntake() {
           </div>
         )}
 
-        {session && <a className="terminal-signout-link" href="/api/logout">End enterprise session</a>}
+        {session && <button className="terminal-signout-link" type="button" onClick={async () => {
+          try { await signOutNeonAuthSession(); }
+          catch (error) { console.error("[SOLVEX sign-out] Neon Auth session could not be ended", error); }
+          window.location.assign("/api/logout");
+        }}>End enterprise session</button>}
         {error && <p className="status-text status-blocked" role="alert" style={{ marginTop: 12 }}>{error}</p>}
         {notice && <p className="status-text status-configured" role="status" style={{ marginTop: 12 }}>{notice}</p>}
       </div>
