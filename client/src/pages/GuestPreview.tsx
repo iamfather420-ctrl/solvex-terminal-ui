@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useState, type FormEvent } from "react";
 import { ArrowLeft, FileCheck2, LoaderCircle, Play, RefreshCw, ShieldCheck } from "lucide-react";
 
 type WorkspaceSession = { id: string; token: string; expiresAt: string };
@@ -137,7 +137,7 @@ export default function GuestPreview() {
     return () => window.clearInterval(timer);
   }, [session, problem?.id, job?.status, loadProblem]);
 
-  const submitProblem = async (event: React.FormEvent) => {
+  const submitProblem = async (event: FormEvent) => {
     event.preventDefault();
     if (!session || submitting) return;
     setSubmitting(true);
@@ -395,6 +395,7 @@ export default function GuestPreview() {
                       {job.stages.map(stage => <div key={stage.stage_number} className="flex items-center justify-between gap-3 border-b border-slate-800 py-2 text-xs">
                         <span className="text-slate-300">{stage.stage_number}. {stage.stage_name}</span>
                         <span className={stage.status === "PASSED" ? "text-emerald-300" : stage.status === "FAILED" ? "text-rose-300" : "text-slate-400"}>{stage.status}</span>
+                        {stage.customer_evidence && <details className="mt-2 basis-full rounded bg-slate-900 p-2"><summary className="cursor-pointer text-xs text-slate-400">View stage evidence</summary><pre className="mt-2 overflow-auto whitespace-pre-wrap break-words text-xs text-slate-300">{JSON.stringify(stage.customer_evidence, null, 2)}</pre></details>}
                       </div>)}
                     </div>
                   </details>
