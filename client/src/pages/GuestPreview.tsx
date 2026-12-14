@@ -3,11 +3,16 @@ import { createAuthClient } from "@neon/auth";
 import { ArrowLeft, Fingerprint, ShieldCheck, Play, Clock, FileCheck2 } from "lucide-react";
 
 type GuestVisitor = { id: string; tenant_id: string; expires_at: string };
-type GuestSession = { sessionId: string; productId: string; expiresAt: string; maxRuns: number };
+type GuestSession = { sessionId: string; productId?: string; jobId?: string | null; grantId?: string | null; expiresAt: string; maxRuns: number };
 type PreviewReceipt = {
   status: string;
   passed: boolean;
+  solutionJobId?: string | null;
+  grantId?: string | null;
+  candidateId?: string | null;
+  trialStage?: number | null;
   runtime?: string;
+  output?: string;
   durationMs?: number;
   artifactSha256?: string;
   result?: unknown;
@@ -31,6 +36,8 @@ export default function GuestPreview() {
     };
   }, []);
   const productId = useMemo(() => new URLSearchParams(window.location.search).get("productId") ?? "", []);
+  const jobId = useMemo(() => new URLSearchParams(window.location.search).get("jobId") ?? "", []);
+  const [grantToken, setGrantToken] = useState<string | null>(() => window.sessionStorage.getItem("solvex.customer.guest-test-grant"));
   const [visitor, setVisitor] = useState<GuestVisitor | null>(null);
   const [guestToken, setGuestToken] = useState<string | null>(null);
   const [session, setSession] = useState<GuestSession | null>(null);
@@ -39,6 +46,9 @@ export default function GuestPreview() {
   const [busy, setBusy] = useState(false);
   const [sessionBusy, setSessionBusy] = useState(false);
   const [runBusy, setRunBusy] = useState(false);
+  const [verificationBusy, setVerificationBusy] = useState(false);
+  const [verificationStatus, setVerificationStatus] = useState("");
+  const [grantRevoking, setGrantRevoking] = useState(false);
   const [error, setError] = useState("");
   const [status, setStatus] = useState("");
 
@@ -86,7 +96,7 @@ export default function GuestPreview() {
   };
 
   const createTestSession = async () => {
-    if (!guestToken || !productId) return;
+    if (!guestToken || (!productId && !grantToken)) return;
     setSessionBusy(true);
     setError("");
     setStatus("");
@@ -95,13 +105,19 @@ export default function GuestPreview() {
       const response = await fetch("/api/guest-preview/sessions", {
         method: "POST",
         headers: { Authorization: `Bearer ${guestToken}`, "Content-Type": "application/json", Accept: "application/json" },
-        body: JSON.stringify({ productId }),
+        body: JSON.stringify(grantToken ? { grantToken } : { productId }),
         cache: "no-store",
       });
       const payload = await response.json().catch(() => null);
       if (!response.ok) throw new Error(payload?.state || `Guest test session could not be created (HTTP ${response.status}).`);
       setSession(payload as GuestSession);
-      setStatus("An isolated guest test session was created for this approved product.");
+      if (grantToken) {
+        window.sessionStorage.removeItem("solvex.customer.guest-test-grant");
+        setGrantToken(null);
+        setStatus("Stage 4 customer JIT test session created for the exact tenant-owned candidate artifact.");
+      } else {
+        setStatus("An isolated guest test session was created for this approved product.");
+      }
     } catch (cause) {
       setError(cause instanceof Error ? cause.message : "Guest test session failed.");
     } finally {
@@ -135,6 +151,48 @@ export default function GuestPreview() {
     }
   };
 
+  const runStage5Verification = async () => {
+    const targetJobId = jobId || session?.jobId || receipt?.solutionJobId || "";
+    if (!targetJobId || !receipt?.passed || verificationBusy) return;
+    setVerificationBusy(true);
+    setError("");
+    setVerificationStatus("");
+    try {
+      const response = await fetch(
+        `/api/enterprise/solution-jobs/${encodeURIComponent(targetJobId)}/independent-assessment`,
+        { method: "POST", credentials: "include", cache: "no-store", headers: { "content-type": "application/json" }, body: JSON.stringify({}) },
+      );
+      const payload = await response.json().catch(() => null);
+      if (!response.ok) throw new Error(payload?.message || payload?.state || `Independent verification request failed (HTTP ${response.status}).`);
+      setVerificationStatus(`Stage 5 recorded: ${payload.state || "INDEPENDENT_ASSESSMENT_COMPLETE"} · factual verification remains ${payload.factual_verification || "UNVERIFIED"} · release remains ${payload.release_authorization || "BLOCKED"}.`);
+    } catch (cause) {
+      setError(cause instanceof Error ? cause.message : "Stage 5 independent verification was not confirmed.");
+    } finally {
+      setVerificationBusy(false);
+    }
+  };
+
+  const revokeCustomerGrant = async () => {
+    const targetJobId = jobId || session?.jobId || "";
+    const targetGrantId = session?.grantId || "";
+    if (!targetJobId || !targetGrantId || grantRevoking) return;
+    setGrantRevoking(true);
+    setError("");
+    try {
+      const response = await fetch(
+        `/api/enterprise/solution-jobs/${encodeURIComponent(targetJobId)}/guest-test-grants/${encodeURIComponent(targetGrantId)}/revoke`,
+        { method: "POST", credentials: "include", cache: "no-store", headers: { "content-type": "application/json" }, body: JSON.stringify({}) },
+      );
+      const payload = await response.json().catch(() => null);
+      if (!response.ok) throw new Error(payload?.reason || payload?.state || `Grant revocation failed (HTTP ${response.status}).`);
+      setStatus("Customer guest-test grant revoked. Further runs are blocked.");
+    } catch (cause) {
+      setError(cause instanceof Error ? cause.message : "Customer guest-test grant was not revoked.");
+    } finally {
+      setGrantRevoking(false);
+    }
+  };
+
   return (
     <main className="min-h-screen bg-slate-950 px-5 py-10 text-slate-100">
       <section className="mx-auto w-full max-w-2xl rounded-2xl border border-slate-800 bg-slate-900 p-7 shadow-2xl">
@@ -148,7 +206,7 @@ export default function GuestPreview() {
         <h1 className="mt-3 text-3xl font-semibold">Enter as a guest</h1>
         <p className="mt-3 text-sm leading-6 text-slate-400">
           Anyone can enter as a guest — no account, email address, invitation, or company membership is required.
-          Create a temporary isolated identity. Product testing is available when an approved solution is listed; guest access never grants purchase, release, or source access.
+          Create a temporary isolated identity. A customer-authorized job grant can also open Stage 4 testing for one exact JIT candidate artifact; guest access never grants purchase, release, or source access.
         </p>
 
         {!experimentEnabled ? (
@@ -157,9 +215,14 @@ export default function GuestPreview() {
           </div>
         ) : (
           <>
-            {!productId && (
+            {!productId && !grantToken && (
               <div className="mt-6 rounded-xl border border-slate-700 bg-slate-950 p-4 text-sm text-slate-300" role="status">
-                No marketplace product was selected. Open this terminal from an approved solution listing to begin a product-specific test.
+                {jobId ? "The customer test grant is missing or expired. Return to the authenticated customer terminal and issue a new Stage 4 grant." : "No marketplace product or customer job grant was selected. Open this terminal from an approved solution listing or the customer proof workflow."}
+              </div>
+            )}
+            {grantToken && jobId && (
+              <div className="mt-6 rounded-xl border border-cyan-800 bg-cyan-950/30 p-4 text-sm text-cyan-100" role="status">
+                Stage 4 customer-controlled test · Job {jobId}. The grant is bound to the exact stored artifact digest and cannot authorize purchase, publication, or release.
               </div>
             )}
             <button
@@ -180,14 +243,14 @@ export default function GuestPreview() {
               </div>
             )}
 
-            {visitor && productId && !session && (
+            {visitor && (productId || grantToken) && !session && (
               <button
                 type="button"
                 onClick={() => void createTestSession()}
                 disabled={sessionBusy}
                 className="mt-5 w-full rounded-lg border border-cyan-700 bg-cyan-950/50 px-4 py-3 font-semibold text-cyan-100 hover:bg-cyan-900/60 disabled:cursor-wait disabled:opacity-50"
               >
-                {sessionBusy ? "Creating isolated test session…" : "Create isolated test session"}
+                {sessionBusy ? "Creating isolated test session…" : grantToken ? "Create Stage 4 customer test session" : "Create isolated test session"}
               </button>
             )}
 
@@ -196,6 +259,11 @@ export default function GuestPreview() {
                 <div className="flex items-center gap-2 text-cyan-300"><Clock size={16} /> Guest test session</div>
                 <p className="break-all font-mono text-xs text-slate-400">Session {session.sessionId}</p>
                 <p className="text-xs text-slate-500">Expires {new Date(session.expiresAt).toLocaleString()} · Maximum runs {session.maxRuns}</p>
+                {session.grantId && session.jobId && (
+                  <button type="button" onClick={() => void revokeCustomerGrant()} disabled={grantRevoking} className="w-full rounded-lg border border-rose-800 bg-rose-950/30 px-3 py-2 text-xs font-semibold text-rose-200 disabled:opacity-50">
+                    {grantRevoking ? "REVOKING CUSTOMER GRANT…" : "REVOKE CUSTOMER TEST GRANT"}
+                  </button>
+                )}
                 <label className="block text-sm font-medium text-slate-200" htmlFor="guest-test-input">Test input (JSON object)</label>
                 <textarea
                   id="guest-test-input"
@@ -218,12 +286,19 @@ export default function GuestPreview() {
 
             {receipt && (
               <div className="mt-5 space-y-3 rounded-xl border border-slate-700 bg-slate-950 p-4 text-sm">
-                <div className="flex items-center gap-2 text-cyan-300"><FileCheck2 size={16} /> Preview receipt · {receipt.status}</div>
+                <div className="flex items-center gap-2 text-cyan-300"><FileCheck2 size={16} /> {receipt.trialStage === 4 ? "Stage 4 customer JIT test receipt" : "Preview receipt"} · {receipt.status}</div>
                 <p className="text-xs text-slate-400">Passed: {String(receipt.passed)} · Runtime: {receipt.runtime ?? "QuickJS WASM"} · Duration: {receipt.durationMs ?? "—"} ms</p>
                 {receipt.artifactSha256 && <p className="break-all font-mono text-xs text-slate-500">Artifact SHA-256: {receipt.artifactSha256}</p>}
+                {receipt.output && <pre className="max-h-64 overflow-auto whitespace-pre-wrap break-words rounded-lg bg-slate-900 p-3 text-xs text-slate-200">{receipt.output}</pre>}
                 {receipt.result !== undefined && <pre className="max-h-64 overflow-auto whitespace-pre-wrap break-words rounded-lg bg-slate-900 p-3 text-xs text-slate-200">{JSON.stringify(receipt.result, null, 2)}</pre>}
                 {receipt.error && <p className="rounded-lg border border-rose-800 bg-rose-950/40 p-3 text-xs text-rose-200">{receipt.error}</p>}
                 <p className="text-xs text-amber-300">Independent verification: {receipt.independentVerification ?? "NOT_PERFORMED"} · Purchase: {String(receipt.purchaseAuthorized === true)} · Release: {String(receipt.releaseAuthorized === true)} · Source download: {String(receipt.sourceDownloadAllowed === true)}</p>
+                {receipt.trialStage === 4 && receipt.passed && (jobId || session?.jobId) && (
+                  <button type="button" onClick={() => void runStage5Verification()} disabled={verificationBusy} className="w-full rounded-lg border border-emerald-700 bg-emerald-950/40 px-4 py-3 font-semibold text-emerald-200 disabled:opacity-50">
+                    {verificationBusy ? "REQUESTING STAGE 5…" : "STAGE 5 · REQUEST INDEPENDENT VERIFICATION"}
+                  </button>
+                )}
+                {verificationStatus && <p className="rounded-lg border border-emerald-800 bg-emerald-950/30 p-3 text-xs text-emerald-200" role="status">{verificationStatus}</p>}
               </div>
             )}
           </>
