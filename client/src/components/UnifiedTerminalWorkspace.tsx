@@ -48,7 +48,7 @@ export function UnifiedTerminalWorkspace({
           YOUR WORKFLOW · OPEN A SECTION WHEN YOU NEED IT
         </p>
 
-        <details className="solvex-workspace-detail" defaultOpen={initiallyOpen === "operations"}>
+        <details className="solvex-workspace-detail" open={initiallyOpen === "operations"}>
           <summary>
             <span><Workflow size={15} /> Solution progress</span>
             <small>Generation and execution status</small>
@@ -58,7 +58,7 @@ export function UnifiedTerminalWorkspace({
           </div>
         </details>
 
-        <details className="solvex-workspace-detail" defaultOpen={initiallyOpen === "terminal"}>
+        <details className="solvex-workspace-detail" open={initiallyOpen === "terminal"}>
           <summary>
             <span><Play size={15} /> Run and test JIT software</span>
             <small>Customer-controlled pre-purchase testing</small>
@@ -68,7 +68,7 @@ export function UnifiedTerminalWorkspace({
           </div>
         </details>
 
-        <details className="solvex-workspace-detail" defaultOpen={initiallyOpen === "evidence"}>
+        <details className="solvex-workspace-detail" open={initiallyOpen === "evidence"}>
           <summary>
             <span><FileCheck2 size={15} /> Evidence and receipts</span>
             <small>Actual results and supporting records</small>
@@ -79,7 +79,7 @@ export function UnifiedTerminalWorkspace({
         </details>
 
         {canReview && (
-          <details className="solvex-workspace-detail" defaultOpen={initiallyOpen === "review"}>
+          <details className="solvex-workspace-detail" open={initiallyOpen === "review"}>
             <summary>
               <span><ShieldCheck size={15} /> Approval and release controls</span>
               <small>Restricted administrative controls</small>
