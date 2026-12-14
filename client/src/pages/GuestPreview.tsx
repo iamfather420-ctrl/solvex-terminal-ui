@@ -28,6 +28,7 @@ type SolutionJob = {
   stages: JobStage[];
   guestTestAvailable: boolean;
 };
+type CatalogSolution = { productId: string; sku: string; name: string };
 type MarketplaceSession = { sessionId: string; expiresAt: string; maxRuns: number; productId?: string };
 type TestReceipt = { state?: string; passed?: boolean; outcome?: string; artifact_sha256?: string; [key: string]: unknown };
 
@@ -51,6 +52,9 @@ export default function GuestPreview() {
   const [problem, setProblem] = useState<GuestProblem | null>(null);
   const [job, setJob] = useState<SolutionJob | null>(null);
   const [history, setHistory] = useState<GuestProblem[]>([]);
+  const [catalog, setCatalog] = useState<CatalogSolution[]>([]);
+  const [catalogLoading, setCatalogLoading] = useState(true);
+  const [catalogMessage, setCatalogMessage] = useState("");
   const [trialBusy, setTrialBusy] = useState(false);
   const [grantBusy, setGrantBusy] = useState(false);
   const [testInput, setTestInput] = useState("{\n  \"input\": \"CUSTOMER_TEST_VALUE\"\n}");
@@ -61,7 +65,7 @@ export default function GuestPreview() {
   const [evidence, setEvidence] = useState<Record<string, unknown> | null>(null);
   const [error, setError] = useState("");
   const [notice, setNotice] = useState("");
-  const selectedProductId = new URLSearchParams(window.location.search).get("productId") ?? "";
+  const [selectedProductId, setSelectedProductId] = useState(() => new URLSearchParams(window.location.search).get("productId") ?? "");
 
   const loadProblem = useCallback(async (active: WorkspaceSession, problemId: string) => {
     const response = await fetch(`/api/guest-preview/workspace-sessions/${active.id}/problems/${problemId}`, {
@@ -91,6 +95,25 @@ export default function GuestPreview() {
     }
   }, [loadProblem]);
 
+  const loadCatalog = useCallback(async (active: WorkspaceSession) => {
+    setCatalogLoading(true);
+    try {
+      const response = await fetch(`/api/guest-preview/workspace-sessions/${active.id}/catalog`, {
+        headers: { Authorization: `Bearer ${active.token}`, Accept: "application/json" },
+        cache: "no-store",
+      });
+      const body = await readJson<{ solutions?: CatalogSolution[]; state?: string }>(response);
+      if (!response.ok) throw new Error(body.state || "Approved catalog is unavailable.");
+      setCatalog(Array.isArray(body.solutions) ? body.solutions : []);
+      setCatalogMessage("");
+    } catch {
+      setCatalog([]);
+      setCatalogMessage("Approved solutions could not be loaded right now.");
+    } finally {
+      setCatalogLoading(false);
+    }
+  }, []);
+
   const createWorkspaceSession = useCallback(async () => {
     setSessionLoading(true);
     setError("");
@@ -101,7 +124,7 @@ export default function GuestPreview() {
           const value = JSON.parse(cached) as WorkspaceSession;
           if (value.id && value.token && Date.parse(value.expiresAt) > Date.now()) {
             setSession(value);
-            await loadHistory(value);
+            await Promise.all([loadHistory(value), loadCatalog(value)]);
             return;
           }
         } catch { /* create a fresh temporary session */ }
@@ -121,13 +144,13 @@ export default function GuestPreview() {
       window.sessionStorage.setItem(SESSION_KEY, JSON.stringify(created));
       setSession(created);
       setNotice("Temporary workspace ready. No account or guest identity was created.");
-      await loadHistory(created);
+      await Promise.all([loadHistory(created), loadCatalog(created)]);
     } catch (cause) {
       setError(cause instanceof Error ? cause.message : "Could not open the anonymous SOLVEX workspace.");
     } finally {
       setSessionLoading(false);
     }
-  }, [loadHistory]);
+  }, [loadHistory, loadCatalog]);
 
   useEffect(() => { void createWorkspaceSession(); }, [createWorkspaceSession]);
 
@@ -361,6 +384,19 @@ export default function GuestPreview() {
               {submitting ? <><LoaderCircle size={16} className="animate-spin" /> Submitting problem…</> : "Submit problem"}
             </button>
           </form>
+
+          <div className="mt-6 border-t border-slate-800 pt-5">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <div><h3 className="text-sm font-semibold">Approved solutions available to test</h3><p className="mt-1 text-xs text-slate-500">Only active marketplace products with an approved JIT test binding appear here.</p></div>
+              <span className="text-xs text-slate-500">{catalogLoading ? "Loading catalog…" : `${catalog.length} available`}</span>
+            </div>
+            {catalogLoading ? <p className="mt-3 text-sm text-slate-400">Checking approved solutions…</p> :
+              catalog.length ? <div className="mt-3 grid gap-2 sm:grid-cols-2">
+                {catalog.map(item => <button key={item.productId} type="button" onClick={() => setSelectedProductId(item.productId)} className={`rounded-lg border p-3 text-left transition ${selectedProductId === item.productId ? "border-cyan-500 bg-cyan-950/30" : "border-slate-800 bg-slate-950 hover:border-slate-600"}`}>
+                  <span className="block text-sm font-medium text-slate-100">{item.name}</span><span className="mt-1 block text-xs text-slate-500">{item.sku}</span>
+                </button>)}
+              </div> : <p className="mt-3 rounded-lg bg-slate-950 p-3 text-sm leading-6 text-slate-400">{catalogMessage || "There are no approved JIT products enabled for public testing yet. You can submit a business problem above to start a new solution."}</p>}
+          </div>
 
           {selectedProductId && (
             <div className="mt-5 rounded-xl border border-slate-700 bg-slate-950 p-4">
