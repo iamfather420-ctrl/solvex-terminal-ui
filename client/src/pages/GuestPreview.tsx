@@ -92,6 +92,7 @@ export default function GuestPreview() {
     const items = Array.isArray(body.problems) ? body.problems : [];
     setHistory(items);
     if (items.length) {
+      setTerminalOpen(true);
       setProblem(previous => previous ?? items[0]);
       const current = items[0];
       try { await loadProblem(active, current.id); } catch { /* retain the actual persisted problem receipt */ }
