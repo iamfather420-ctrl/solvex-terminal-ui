@@ -1,306 +1,410 @@
-import { useMemo, useState } from "react";
-import { createAuthClient } from "@neon/auth";
-import { ArrowLeft, Fingerprint, ShieldCheck, Play, Clock, FileCheck2 } from "lucide-react";
+import { useCallback, useEffect, useState } from "react";
+import { ArrowLeft, FileCheck2, LoaderCircle, Play, RefreshCw, ShieldCheck } from "lucide-react";
 
-type GuestVisitor = { id: string; tenant_id: string; expires_at: string };
-type GuestSession = { sessionId: string; productId?: string; jobId?: string | null; grantId?: string | null; expiresAt: string; maxRuns: number };
-type PreviewReceipt = {
+type WorkspaceSession = { id: string; token: string; expiresAt: string };
+type WorkspaceProblem = {
+  id: string;
+  engineProblemId?: string | null;
+  title: string;
+  industry: string;
   status: string;
-  passed: boolean;
-  solutionJobId?: string | null;
-  grantId?: string | null;
-  candidateId?: string | null;
-  trialStage?: number | null;
-  runtime?: string;
-  output?: string;
-  durationMs?: number;
-  artifactSha256?: string;
-  result?: unknown;
-  error?: string | null;
-  independentVerification?: string;
-  purchaseAuthorized?: boolean;
-  releaseAuthorized?: boolean;
-  sourceDownloadAllowed?: boolean;
+  createdAt?: string;
+  receipt?: Record<string, unknown>;
+  solution?: unknown;
+  paradoxExecution?: Record<string, unknown> | null;
+  sandboxVerification?: Record<string, unknown> | null;
+  independentVerifier?: Record<string, unknown>;
+  jitArtifact?: { artifactId?: string | null; sha256: string; sourceReturned?: false } | null;
 };
+type RunReceipt = {
+  state?: string;
+  testOutcome?: string;
+  artifactSha256?: string;
+  executionBoundary?: string;
+  missing?: string[];
+  durationMs?: number;
+  [key: string]: unknown;
+};
+type MarketplaceSession = { sessionId: string; expiresAt: string; maxRuns: number; productId?: string };
 
-const env = import.meta.env as unknown as Record<string, string | undefined>;
-const authUrl = env.VITE_SOLVEX_GUEST_AUTH_URL ?? "";
-const experimentEnabled = Boolean(authUrl);
+const SESSION_KEY = "solvex:anonymous-workspace-session";
+
+async function readJson<T>(response: Response): Promise<T> {
+  const text = await response.text();
+  try { return (text ? JSON.parse(text) : {}) as T; }
+  catch { throw new Error(`SOLVEX returned an invalid response (HTTP ${response.status}).`); }
+}
 
 export default function GuestPreview() {
-  const auth = useMemo(() => {
-    if (!experimentEnabled) return null;
-    return createAuthClient(authUrl, { allowAnonymous: true }) as unknown as {
-      getJWTToken?: () => Promise<string | null>;
-    };
-  }, []);
-  const productId = useMemo(() => new URLSearchParams(window.location.search).get("productId") ?? "", []);
-  const jobId = useMemo(() => new URLSearchParams(window.location.search).get("jobId") ?? "", []);
-  const [grantToken, setGrantToken] = useState<string | null>(() => window.sessionStorage.getItem("solvex.customer.guest-test-grant"));
-  const [visitor, setVisitor] = useState<GuestVisitor | null>(null);
-  const [guestToken, setGuestToken] = useState<string | null>(null);
-  const [session, setSession] = useState<GuestSession | null>(null);
-  const [testInput, setTestInput] = useState("{\n  \"input\": {}\n}");
-  const [receipt, setReceipt] = useState<PreviewReceipt | null>(null);
-  const [busy, setBusy] = useState(false);
-  const [sessionBusy, setSessionBusy] = useState(false);
-  const [runBusy, setRunBusy] = useState(false);
-  const [verificationBusy, setVerificationBusy] = useState(false);
-  const [verificationStatus, setVerificationStatus] = useState("");
-  const [grantRevoking, setGrantRevoking] = useState(false);
+  const [session, setSession] = useState<WorkspaceSession | null>(null);
+  const [sessionLoading, setSessionLoading] = useState(true);
+  const [title, setTitle] = useState("");
+  const [industry, setIndustry] = useState("");
+  const [description, setDescription] = useState("");
+  const [constraints, setConstraints] = useState("");
+  const [submitting, setSubmitting] = useState(false);
+  const [problem, setProblem] = useState<WorkspaceProblem | null>(null);
+  const [history, setHistory] = useState<WorkspaceProblem[]>([]);
+  const [testRecord, setTestRecord] = useState("{\n  \"input\": \"CUSTOMER_TEST_VALUE\"\n}");
+  const [running, setRunning] = useState(false);
+  const [runReceipt, setRunReceipt] = useState<RunReceipt | null>(null);
+  const [marketplaceSession, setMarketplaceSession] = useState<MarketplaceSession | null>(null);
+  const [marketplaceBusy, setMarketplaceBusy] = useState(false);
   const [error, setError] = useState("");
-  const [status, setStatus] = useState("");
+  const [notice, setNotice] = useState("");
+  const selectedProductId = new URLSearchParams(window.location.search).get("productId") ?? "";
+  const storedGrant = window.sessionStorage.getItem("solvex.customer.guest-test-grant");
 
-  const startGuestIdentity = async () => {
-    if (!auth || !experimentEnabled) return;
-    setBusy(true);
+  const loadHistory = useCallback(async (active: WorkspaceSession) => {
+    const response = await fetch(`/api/guest-preview/workspace-sessions/${active.id}/problems`, {
+      headers: { Authorization: `Bearer ${active.token}`, Accept: "application/json" },
+      cache: "no-store",
+    });
+    if (!response.ok) return;
+    const body = await readJson<{ problems?: WorkspaceProblem[] }>(response);
+    const items = Array.isArray(body.problems) ? body.problems : [];
+    setHistory(items);
+    if (items.length && !problem) {
+      const latest = items[0];
+      setProblem(latest);
+    }
+  }, [problem]);
+
+  const createWorkspaceSession = useCallback(async () => {
+    setSessionLoading(true);
     setError("");
-    setStatus("");
-    setVisitor(null);
-    setGuestToken(null);
-    setSession(null);
-    setReceipt(null);
     try {
-      const token = await auth.getJWTToken?.();
-      if (!token) throw new Error("Neon did not return an anonymous guest token.");
-      const response = await fetch("/api/guest-preview/identity", {
+      const cached = window.sessionStorage.getItem(SESSION_KEY);
+      if (cached) {
+        try {
+          const value = JSON.parse(cached) as WorkspaceSession;
+          if (value.id && value.token && Date.parse(value.expiresAt) > Date.now()) {
+            setSession(value);
+            await loadHistory(value);
+            return;
+          }
+        } catch { /* create a fresh anonymous session below */ }
+        window.sessionStorage.removeItem(SESSION_KEY);
+      }
+      const response = await fetch("/api/guest-preview/workspace-sessions", {
         method: "POST",
-        headers: { Authorization: `Bearer ${token}`, "Content-Type": "application/json", Accept: "application/json" },
+        headers: { Accept: "application/json", "Content-Type": "application/json" },
         body: "{}",
         cache: "no-store",
       });
-      const payload = await response.json().catch(() => null);
-      if (!response.ok) throw new Error(payload?.state || `Guest identity setup failed (HTTP ${response.status}).`);
-      const registered = payload?.visitor as GuestVisitor | undefined;
-      if (!registered?.id || !registered?.tenant_id || !registered?.expires_at) {
-        throw new Error("Kinetic did not return a complete, RLS-verified guest visitor receipt.");
+      const body = await readJson<{ state?: string; sessionId?: string; sessionToken?: string; expiresAt?: string }>(response);
+      if (!response.ok || !body.sessionId || !body.sessionToken || !body.expiresAt) {
+        throw new Error(body.state || `Account-free workspace is unavailable (HTTP ${response.status}).`);
       }
-      setVisitor(registered);
-      setGuestToken(token);
-      setStatus("Guest identity created and tenant-isolation read-back verified by Kinetic through Neon.");
+      const created = { id: body.sessionId, token: body.sessionToken, expiresAt: body.expiresAt };
+      window.sessionStorage.setItem(SESSION_KEY, JSON.stringify(created));
+      setSession(created);
+      setNotice("Your private, temporary workspace is ready. No account or guest identity was created.");
     } catch (cause) {
-      setError(cause instanceof Error ? cause.message : "Guest identity setup failed.");
+      setError(cause instanceof Error ? cause.message : "Could not open the anonymous SOLVEX workspace.");
     } finally {
-      setBusy(false);
+      setSessionLoading(false);
+    }
+  }, [loadHistory]);
+
+  useEffect(() => { void createWorkspaceSession(); }, [createWorkspaceSession]);
+
+  const submitProblem = async (event: React.FormEvent) => {
+    event.preventDefault();
+    if (!session || submitting) return;
+    setSubmitting(true);
+    setError("");
+    setNotice("");
+    setRunReceipt(null);
+    try {
+      const response = await fetch(`/api/guest-preview/workspace-sessions/${session.id}/problems`, {
+        method: "POST",
+        headers: { Authorization: `Bearer ${session.token}`, "Content-Type": "application/json", Accept: "application/json" },
+        body: JSON.stringify({
+          title: title.trim(),
+          industry: industry.trim(),
+          description: description.trim(),
+          constraints: constraints.split("\n").map(value => value.trim()).filter(Boolean),
+        }),
+        cache: "no-store",
+      });
+      const body = await readJson<WorkspaceProblem & { state?: string; problemRecordId?: string; receipt?: Record<string, unknown> }>(response);
+      if (!body.problemRecordId) throw new Error(body.state || `Problem processing was not confirmed (HTTP ${response.status}).`);
+      const created: WorkspaceProblem = {
+        id: body.problemRecordId,
+        engineProblemId: body.engineProblemId,
+        title: title.trim(),
+        industry: industry.trim(),
+        status: body.status ?? body.state ?? "UNKNOWN",
+        receipt: body.receipt,
+        solution: body.solution,
+        paradoxExecution: body.paradoxExecution,
+        sandboxVerification: body.sandboxVerification,
+        independentVerifier: body.independentVerifier,
+        jitArtifact: body.jitArtifact,
+      };
+      setProblem(created);
+      setHistory(previous => [created, ...previous.filter(item => item.id !== created.id)]);
+      const required = (body.receipt as any)?.decomposition?.capabilitiesRequired;
+      if (Array.isArray(required) && required.length) {
+        setTestRecord(JSON.stringify(Object.fromEntries(required.map((key: string) => [key, "CUSTOMER_TEST_VALUE"])), null, 2));
+      } else {
+        setTestRecord("{\n  \"input\": \"CUSTOMER_TEST_VALUE\"\n}");
+      }
+      setTitle("");
+      setIndustry("");
+      setDescription("");
+      setConstraints("");
+      setNotice(body.state || "Problem response received.");
+      if (!response.ok) setError(body.state || `SOLVEX returned HTTP ${response.status}; review the actual receipt below.`);
+    } catch (cause) {
+      setError(cause instanceof Error ? cause.message : "Problem submission failed.");
+    } finally {
+      setSubmitting(false);
     }
   };
 
-  const createTestSession = async () => {
-    if (!guestToken || (!productId && !grantToken)) return;
-    setSessionBusy(true);
+  const runGeneratedJit = async () => {
+    if (!session || !problem?.id || running) return;
+    setRunning(true);
     setError("");
-    setStatus("");
-    setReceipt(null);
+    setRunReceipt(null);
+    try {
+      const record = JSON.parse(testRecord);
+      if (!record || typeof record !== "object" || Array.isArray(record)) throw new Error("Test data must be a JSON object.");
+      const response = await fetch(`/api/guest-preview/workspace-sessions/${session.id}/problems/${problem.id}/runs`, {
+        method: "POST",
+        headers: { Authorization: `Bearer ${session.token}`, "Content-Type": "application/json", Accept: "application/json" },
+        body: JSON.stringify({ record }),
+        cache: "no-store",
+      });
+      const body = await readJson<{ state?: string; receipt?: RunReceipt }>(response);
+      if (!body.receipt) throw new Error(body.state || `JIT test did not return a receipt (HTTP ${response.status}).`);
+      setRunReceipt(body.receipt);
+      setNotice(body.state || "JIT execution response received.");
+      if (!response.ok) setError(body.state || `JIT execution returned HTTP ${response.status}.`);
+      await loadHistory(session);
+    } catch (cause) {
+      setError(cause instanceof Error ? cause.message : "JIT test could not be completed.");
+    } finally {
+      setRunning(false);
+    }
+  };
+
+  const startMarketplaceTest = async () => {
+    if (!session || marketplaceBusy || (!selectedProductId && !storedGrant)) return;
+    setMarketplaceBusy(true);
+    setError("");
     try {
       const response = await fetch("/api/guest-preview/sessions", {
         method: "POST",
-        headers: { Authorization: `Bearer ${guestToken}`, "Content-Type": "application/json", Accept: "application/json" },
-        body: JSON.stringify(grantToken ? { grantToken } : { productId }),
+        headers: { Authorization: `Bearer ${session.token}`, "Content-Type": "application/json", Accept: "application/json" },
+        body: JSON.stringify(storedGrant ? { grantToken: storedGrant } : { productId: selectedProductId }),
         cache: "no-store",
       });
-      const payload = await response.json().catch(() => null);
-      if (!response.ok) throw new Error(payload?.state || `Guest test session could not be created (HTTP ${response.status}).`);
-      setSession(payload as GuestSession);
-      if (grantToken) {
-        window.sessionStorage.removeItem("solvex.customer.guest-test-grant");
-        setGrantToken(null);
-        setStatus("Stage 4 customer JIT test session created for the exact tenant-owned candidate artifact.");
-      } else {
-        setStatus("An isolated guest test session was created for this approved product.");
-      }
+      const body = await readJson<MarketplaceSession & { state?: string }>(response);
+      if (!response.ok || !body.sessionId) throw new Error(body.state || `Marketplace testing is unavailable (HTTP ${response.status}).`);
+      setMarketplaceSession(body);
+      if (storedGrant) window.sessionStorage.removeItem("solvex.customer.guest-test-grant");
+      setNotice("The selected approved artifact has an isolated test session.");
     } catch (cause) {
-      setError(cause instanceof Error ? cause.message : "Guest test session failed.");
+      setError(cause instanceof Error ? cause.message : "Marketplace test session could not be created.");
     } finally {
-      setSessionBusy(false);
+      setMarketplaceBusy(false);
     }
   };
 
-  const runGuestTest = async () => {
-    if (!guestToken || !session) return;
-    setRunBusy(true);
+  const runMarketplaceJit = async () => {
+    if (!session || !marketplaceSession || running) return;
+    setRunning(true);
     setError("");
-    setStatus("");
-    setReceipt(null);
     try {
-      const parsed = JSON.parse(testInput);
-      if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) throw new Error("Test input must be a JSON object.");
-      const response = await fetch(`/api/guest-preview/sessions/${session.sessionId}/runs`, {
+      const parsed = JSON.parse(testRecord);
+      if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) throw new Error("Test data must be a JSON object.");
+      const response = await fetch(`/api/guest-preview/sessions/${marketplaceSession.sessionId}/runs`, {
         method: "POST",
-        headers: { Authorization: `Bearer ${guestToken}`, "Content-Type": "application/json", Accept: "application/json" },
+        headers: { Authorization: `Bearer ${session.token}`, "Content-Type": "application/json", Accept: "application/json" },
         body: JSON.stringify({ testInput: parsed }),
         cache: "no-store",
       });
-      const payload = await response.json().catch(() => null);
-      if (!response.ok) throw new Error(payload?.state || `Guest test did not complete (HTTP ${response.status}).`);
-      setReceipt(payload?.receipt as PreviewReceipt);
-      setStatus("Guest preview completed. This receipt is not independent verification or release approval.");
+      const body = await readJson<{ state?: string; receipt?: RunReceipt }>(response);
+      if (!body.receipt) throw new Error(body.state || `Marketplace test returned HTTP ${response.status}.`);
+      setRunReceipt(body.receipt);
+      if (!response.ok) setError(body.state || "Marketplace test did not complete.");
     } catch (cause) {
-      setError(cause instanceof Error ? cause.message : "Guest preview failed.");
+      setError(cause instanceof Error ? cause.message : "Marketplace test failed.");
     } finally {
-      setRunBusy(false);
+      setRunning(false);
     }
   };
 
-  const runStage5Verification = async () => {
-    const targetJobId = jobId || session?.jobId || receipt?.solutionJobId || "";
-    if (!targetJobId || !receipt?.passed || verificationBusy) return;
-    setVerificationBusy(true);
-    setError("");
-    setVerificationStatus("");
-    try {
-      const response = await fetch(
-        `/api/enterprise/solution-jobs/${encodeURIComponent(targetJobId)}/independent-assessment`,
-        { method: "POST", credentials: "include", cache: "no-store", headers: { "content-type": "application/json" }, body: JSON.stringify({}) },
-      );
-      const payload = await response.json().catch(() => null);
-      if (!response.ok) throw new Error(payload?.message || payload?.state || `Independent verification request failed (HTTP ${response.status}).`);
-      setVerificationStatus(`Stage 5 recorded: ${payload.state || "INDEPENDENT_ASSESSMENT_COMPLETE"} · factual verification remains ${payload.factual_verification || "UNVERIFIED"} · release remains ${payload.release_authorization || "BLOCKED"}.`);
-    } catch (cause) {
-      setError(cause instanceof Error ? cause.message : "Stage 5 independent verification was not confirmed.");
-    } finally {
-      setVerificationBusy(false);
-    }
-  };
-
-  const revokeCustomerGrant = async () => {
-    const targetJobId = jobId || session?.jobId || "";
-    const targetGrantId = session?.grantId || "";
-    if (!targetJobId || !targetGrantId || grantRevoking) return;
-    setGrantRevoking(true);
-    setError("");
-    try {
-      const response = await fetch(
-        `/api/enterprise/solution-jobs/${encodeURIComponent(targetJobId)}/guest-test-grants/${encodeURIComponent(targetGrantId)}/revoke`,
-        { method: "POST", credentials: "include", cache: "no-store", headers: { "content-type": "application/json" }, body: JSON.stringify({}) },
-      );
-      const payload = await response.json().catch(() => null);
-      if (!response.ok) throw new Error(payload?.reason || payload?.state || `Grant revocation failed (HTTP ${response.status}).`);
-      setStatus("Customer guest-test grant revoked. Further runs are blocked.");
-    } catch (cause) {
-      setError(cause instanceof Error ? cause.message : "Customer guest-test grant was not revoked.");
-    } finally {
-      setGrantRevoking(false);
-    }
-  };
+  const receipt = problem?.receipt ?? {};
+  const paradox = problem?.paradoxExecution ?? (receipt.paradoxExecution as Record<string, unknown> | undefined);
+  const verification = problem?.sandboxVerification ?? (receipt.sandboxVerification as Record<string, unknown> | undefined);
+  const verifier = problem?.independentVerifier ?? (receipt.remoteVerifier as Record<string, unknown> | undefined);
+  const solution = problem?.solution ?? receipt.solution;
 
   return (
-    <main className="min-h-screen bg-slate-950 px-5 py-10 text-slate-100">
-      <section className="mx-auto w-full max-w-2xl rounded-2xl border border-slate-800 bg-slate-900 p-7 shadow-2xl">
+    <main className="min-h-screen bg-slate-950 px-4 py-6 text-slate-100 sm:px-6 sm:py-10">
+      <section className="mx-auto w-full max-w-4xl">
         <a href="/" className="inline-flex items-center gap-2 text-sm text-cyan-300 hover:text-cyan-200">
-          <ArrowLeft size={15} /> Back to terminal
+          <ArrowLeft size={15} /> Back
         </a>
-        <div className="mt-8 flex items-center gap-3 text-cyan-300">
-          <Fingerprint size={22} />
-          <p className="text-xs font-semibold uppercase tracking-[0.22em]">SOLVEX · Guest testing</p>
-        </div>
-        <h1 className="mt-3 text-3xl font-semibold">Enter as a guest</h1>
-        <p className="mt-3 text-sm leading-6 text-slate-400">
-          Anyone can enter as a guest — no account, email address, invitation, or company membership is required.
-          Create a temporary isolated identity. A customer-authorized job grant can also open Stage 4 testing for one exact JIT candidate artifact; guest access never grants purchase, release, or source access.
-        </p>
-
-        {!experimentEnabled ? (
-          <div className="mt-7 rounded-xl border border-amber-800 bg-amber-950/30 p-4 text-sm text-amber-200" role="status">
-            Guest identity service is not configured on this deployment. Public guest entry requires the anonymous identity and Data API endpoints.
+        <header className="mb-7 mt-7">
+          <div className="flex items-center gap-2 text-xs font-semibold uppercase tracking-[0.2em] text-cyan-300">
+            <ShieldCheck size={16} /> SOLVEX · Infinite Space Solution Engine
           </div>
-        ) : (
-          <>
-            {!productId && !grantToken && (
-              <div className="mt-6 rounded-xl border border-slate-700 bg-slate-950 p-4 text-sm text-slate-300" role="status">
-                {jobId ? "The customer test grant is missing or expired. Return to the authenticated customer terminal and issue a new Stage 4 grant." : "No marketplace product or customer job grant was selected. Open this terminal from an approved solution listing or the customer proof workflow."}
-              </div>
-            )}
-            {grantToken && jobId && (
-              <div className="mt-6 rounded-xl border border-cyan-800 bg-cyan-950/30 p-4 text-sm text-cyan-100" role="status">
-                Stage 4 customer-controlled test · Job {jobId}. The grant is bound to the exact stored artifact digest and cannot authorize purchase, publication, or release.
-              </div>
-            )}
-            <button
-              type="button"
-              onClick={() => void startGuestIdentity()}
-              disabled={busy}
-              className="mt-7 w-full rounded-lg bg-cyan-600 px-4 py-3 font-semibold text-white hover:bg-cyan-500 disabled:cursor-wait disabled:opacity-50"
-            >
-              {busy ? "Creating isolated guest identity…" : visitor ? "Refresh guest identity" : "Continue as guest"}
-            </button>
+          <h1 className="mt-3 text-3xl font-semibold tracking-tight sm:text-4xl">Your problem-solving workspace</h1>
+          <p className="mt-3 max-w-2xl text-sm leading-6 text-slate-400">
+            Enter a business problem or open an existing approved JIT solution. Work and test before purchase; no account is needed.
+          </p>
+        </header>
 
-            {visitor && (
-              <div className="mt-5 space-y-3 rounded-xl border border-slate-700 bg-slate-950 p-4 text-sm">
-                <div className="flex items-center gap-2 text-emerald-300"><ShieldCheck size={16} /> RLS read-back passed</div>
-                <div><span className="text-slate-500">Guest tenant</span><p className="mt-1 break-all font-mono text-xs">{visitor.tenant_id}</p></div>
-                <div><span className="text-slate-500">Visitor receipt</span><p className="mt-1 break-all font-mono text-xs">{visitor.id}</p></div>
-                <div><span className="text-slate-500">Identity expiry</span><p className="mt-1 font-mono text-xs">{new Date(visitor.expires_at).toLocaleString()}</p></div>
-              </div>
-            )}
-
-            {visitor && (productId || grantToken) && !session && (
-              <button
-                type="button"
-                onClick={() => void createTestSession()}
-                disabled={sessionBusy}
-                className="mt-5 w-full rounded-lg border border-cyan-700 bg-cyan-950/50 px-4 py-3 font-semibold text-cyan-100 hover:bg-cyan-900/60 disabled:cursor-wait disabled:opacity-50"
-              >
-                {sessionBusy ? "Creating isolated test session…" : grantToken ? "Create Stage 4 customer test session" : "Create isolated test session"}
+        <section className="rounded-2xl border border-slate-800 bg-slate-900/80 p-4 shadow-xl sm:p-6">
+          <div className="mb-5 flex flex-wrap items-center justify-between gap-3">
+            <div>
+              <h2 className="text-lg font-semibold">Main workspace</h2>
+              <p className="mt-1 text-xs text-slate-400">Problem intake and solution testing</p>
+            </div>
+            <div className="flex items-center gap-2 text-xs text-slate-400">
+              <span className={session ? "h-2 w-2 rounded-full bg-emerald-400" : "h-2 w-2 rounded-full bg-amber-400"} />
+              {sessionLoading ? "Opening workspace…" : session ? "Temporary session ready" : "Workspace unavailable"}
+              <button type="button" onClick={() => void createWorkspaceSession()} disabled={sessionLoading} aria-label="Refresh workspace" className="rounded p-1 hover:bg-slate-800 disabled:opacity-50">
+                <RefreshCw size={14} />
               </button>
-            )}
+            </div>
+          </div>
 
-            {session && (
-              <div className="mt-5 space-y-4 rounded-xl border border-slate-700 bg-slate-950 p-4">
-                <div className="flex items-center gap-2 text-cyan-300"><Clock size={16} /> Guest test session</div>
-                <p className="break-all font-mono text-xs text-slate-400">Session {session.sessionId}</p>
-                <p className="text-xs text-slate-500">Expires {new Date(session.expiresAt).toLocaleString()} · Maximum runs {session.maxRuns}</p>
-                {session.grantId && session.jobId && (
-                  <button type="button" onClick={() => void revokeCustomerGrant()} disabled={grantRevoking} className="w-full rounded-lg border border-rose-800 bg-rose-950/30 px-3 py-2 text-xs font-semibold text-rose-200 disabled:opacity-50">
-                    {grantRevoking ? "REVOKING CUSTOMER GRANT…" : "REVOKE CUSTOMER TEST GRANT"}
-                  </button>
+          <form onSubmit={submitProblem} className="space-y-4">
+            <label className="block text-sm font-medium">What business problem needs solving?
+              <input required maxLength={160} value={title} onChange={event => setTitle(event.target.value)} placeholder="Short problem title" className="mt-2 w-full rounded-lg border border-slate-700 bg-slate-950 px-3 py-3 text-sm outline-none focus:border-cyan-500" />
+            </label>
+            <label className="block text-sm font-medium">Industry
+              <input required maxLength={120} value={industry} onChange={event => setIndustry(event.target.value)} placeholder="Industry or business area" className="mt-2 w-full rounded-lg border border-slate-700 bg-slate-950 px-3 py-3 text-sm outline-none focus:border-cyan-500" />
+            </label>
+            <label className="block text-sm font-medium">Describe the problem
+              <textarea required minLength={20} maxLength={20000} rows={5} value={description} onChange={event => setDescription(event.target.value)} placeholder="Describe the situation, constraints, affected systems, and desired outcome…" className="mt-2 w-full rounded-lg border border-slate-700 bg-slate-950 px-3 py-3 text-sm leading-6 outline-none focus:border-cyan-500" />
+            </label>
+            <label className="block text-sm font-medium">Constraints <span className="font-normal text-slate-500">(optional, one per line)</span>
+              <textarea maxLength={12000} rows={2} value={constraints} onChange={event => setConstraints(event.target.value)} placeholder="Timing, budget, integrations, operational limits…" className="mt-2 w-full rounded-lg border border-slate-700 bg-slate-950 px-3 py-3 text-sm outline-none focus:border-cyan-500" />
+            </label>
+            <button type="submit" disabled={!session || sessionLoading || submitting || !title.trim() || !industry.trim() || description.trim().length < 20} className="flex w-full items-center justify-center gap-2 rounded-lg bg-cyan-600 px-4 py-3 font-semibold text-white hover:bg-cyan-500 disabled:cursor-not-allowed disabled:opacity-50">
+              {submitting ? <><LoaderCircle size={16} className="animate-spin" /> Processing problem…</> : "Submit problem"}
+            </button>
+          </form>
+
+          {selectedProductId && (
+            <div className="mt-5 rounded-xl border border-slate-700 bg-slate-950 p-4">
+              <p className="text-sm font-medium">Existing marketplace solution selected</p>
+              <p className="mt-1 break-all font-mono text-xs text-slate-500">{selectedProductId}</p>
+              <button type="button" onClick={() => void startMarketplaceTest()} disabled={!session || marketplaceBusy} className="mt-3 w-full rounded-lg border border-cyan-700 px-4 py-3 text-sm font-semibold text-cyan-200 hover:bg-cyan-950 disabled:opacity-50">
+                {marketplaceBusy ? "Opening test session…" : "Test selected solution"}
+              </button>
+            </div>
+          )}
+          {storedGrant && (
+            <div className="mt-5 rounded-xl border border-cyan-900 bg-cyan-950/30 p-4">
+              <p className="text-sm font-medium">Customer-authorized JIT test grant detected</p>
+              <button type="button" onClick={() => void startMarketplaceTest()} disabled={!session || marketplaceBusy} className="mt-3 w-full rounded-lg border border-cyan-700 px-4 py-3 text-sm font-semibold text-cyan-200 hover:bg-cyan-950 disabled:opacity-50">
+                {marketplaceBusy ? "Opening test session…" : "Open authorized JIT test"}
+              </button>
+            </div>
+          )}
+        </section>
+
+        {(problem || history.length > 0) && (
+          <section className="mt-5 rounded-2xl border border-slate-800 bg-slate-900/80 p-4 sm:p-6">
+            <div className="flex items-center justify-between gap-3">
+              <h2 className="text-lg font-semibold">Solution and proof</h2>
+              <span className="rounded-full bg-slate-800 px-3 py-1 text-xs text-slate-300">{problem?.status ?? "History"}</span>
+            </div>
+            {problem && (
+              <>
+                <div className="mt-4 grid gap-3 sm:grid-cols-2">
+                  <div className="rounded-lg bg-slate-950 p-3">
+                    <p className="text-xs text-slate-500">Paradox engine</p>
+                    <p className="mt-1 text-sm font-medium">{String(paradox?.status ?? "NOT_REPORTED")}</p>
+                    <p className="mt-1 text-xs text-slate-500">Execution: {String(paradox?.executed ?? paradox?.status === "PARADOX_EXECUTION_COMPLETE")}</p>
+                  </div>
+                  <div className="rounded-lg bg-slate-950 p-3">
+                    <p className="text-xs text-slate-500">Candidate sandbox verification</p>
+                    <p className="mt-1 text-sm font-medium">{String(verification?.state ?? "NOT_REPORTED")}</p>
+                    <p className="mt-1 text-xs text-slate-500">Accepted: {String(verification?.accepted === true)}</p>
+                  </div>
+                  <div className="rounded-lg bg-slate-950 p-3 sm:col-span-2">
+                    <p className="text-xs text-slate-500">Independent verifier response</p>
+                    <p className="mt-1 text-sm font-medium">{verifier?.submitted === true ? (verifier.accepted === true ? "Request accepted by verifier endpoint" : "Request submitted; not accepted") : String(verifier?.reason ?? "NOT_CONFIGURED_OR_NOT_REPORTED")}</p>
+                  </div>
+                </div>
+                {solution !== undefined && (
+                  <details className="mt-4 rounded-lg border border-slate-800 bg-slate-950 p-3">
+                    <summary className="cursor-pointer text-sm font-medium">View generated solution</summary>
+                    <pre className="mt-3 max-h-72 overflow-auto whitespace-pre-wrap break-words text-xs leading-5 text-slate-300">{JSON.stringify(solution, null, 2)}</pre>
+                  </details>
                 )}
-                <label className="block text-sm font-medium text-slate-200" htmlFor="guest-test-input">Test input (JSON object)</label>
-                <textarea
-                  id="guest-test-input"
-                  value={testInput}
-                  onChange={event => setTestInput(event.target.value)}
-                  rows={6}
-                  spellCheck={false}
-                  className="w-full rounded-lg border border-slate-700 bg-slate-900 p-3 font-mono text-xs text-slate-100 outline-none focus:border-cyan-500"
-                />
-                <button
-                  type="button"
-                  onClick={() => void runGuestTest()}
-                  disabled={runBusy}
-                  className="flex w-full items-center justify-center gap-2 rounded-lg bg-cyan-600 px-4 py-3 font-semibold text-white hover:bg-cyan-500 disabled:cursor-wait disabled:opacity-50"
-                >
-                  <Play size={16} /> {runBusy ? "Running isolated preview…" : "Run guest preview"}
-                </button>
+                {problem.jitArtifact && (
+                  <div className="mt-4 rounded-lg border border-cyan-900 bg-cyan-950/20 p-3">
+                    <div className="flex items-center gap-2 text-sm font-medium text-cyan-200"><FileCheck2 size={16} /> JIT artifact retrieved</div>
+                    <p className="mt-2 break-all font-mono text-xs text-slate-400">SHA-256: {problem.jitArtifact.sha256}</p>
+                    <p className="mt-1 text-xs text-slate-500">Source remains protected and is not returned to the browser.</p>
+                  </div>
+                )}
+                {problem.jitArtifact && (
+                  <div className="mt-4">
+                    <label className="block text-sm font-medium" htmlFor="jit-test-record">Test data (JSON object)</label>
+                    <textarea id="jit-test-record" value={testRecord} onChange={event => setTestRecord(event.target.value)} rows={5} spellCheck={false} className="mt-2 w-full rounded-lg border border-slate-700 bg-slate-950 p-3 font-mono text-xs text-slate-200 outline-none focus:border-cyan-500" />
+                    <button type="button" onClick={() => void runGeneratedJit()} disabled={running} className="mt-3 flex w-full items-center justify-center gap-2 rounded-lg bg-cyan-600 px-4 py-3 font-semibold text-white hover:bg-cyan-500 disabled:opacity-50">
+                      {running ? <><LoaderCircle size={16} className="animate-spin" /> Running JIT test…</> : <><Play size={16} /> Run generated JIT software</>}
+                    </button>
+                  </div>
+                )}
+              </>
+            )}
+            {runReceipt && (
+              <div className="mt-4 rounded-lg border border-slate-700 bg-slate-950 p-4">
+                <p className="text-sm font-semibold">Execution receipt · {String(runReceipt.testOutcome ?? runReceipt.state ?? "RESULT")}</p>
+                <p className="mt-1 text-xs text-slate-400">Boundary: {String(runReceipt.executionBoundary ?? "NOT_REPORTED")} · Duration: {String(runReceipt.durationMs ?? "—")} ms</p>
+                {Array.isArray(runReceipt.missing) && <p className="mt-2 text-xs text-slate-400">Missing inputs: {runReceipt.missing.join(", ") || "none"}</p>}
+                <pre className="mt-3 overflow-auto whitespace-pre-wrap break-words text-xs text-slate-300">{JSON.stringify(runReceipt, null, 2)}</pre>
               </div>
             )}
-
-            {receipt && (
-              <div className="mt-5 space-y-3 rounded-xl border border-slate-700 bg-slate-950 p-4 text-sm">
-                <div className="flex items-center gap-2 text-cyan-300"><FileCheck2 size={16} /> {receipt.trialStage === 4 ? "Stage 4 customer JIT test receipt" : "Preview receipt"} · {receipt.status}</div>
-                <p className="text-xs text-slate-400">Passed: {String(receipt.passed)} · Runtime: {receipt.runtime ?? "QuickJS WASM"} · Duration: {receipt.durationMs ?? "—"} ms</p>
-                {receipt.artifactSha256 && <p className="break-all font-mono text-xs text-slate-500">Artifact SHA-256: {receipt.artifactSha256}</p>}
-                {receipt.output && <pre className="max-h-64 overflow-auto whitespace-pre-wrap break-words rounded-lg bg-slate-900 p-3 text-xs text-slate-200">{receipt.output}</pre>}
-                {receipt.result !== undefined && <pre className="max-h-64 overflow-auto whitespace-pre-wrap break-words rounded-lg bg-slate-900 p-3 text-xs text-slate-200">{JSON.stringify(receipt.result, null, 2)}</pre>}
-                {receipt.error && <p className="rounded-lg border border-rose-800 bg-rose-950/40 p-3 text-xs text-rose-200">{receipt.error}</p>}
-                <p className="text-xs text-amber-300">Independent verification: {receipt.independentVerification ?? "NOT_PERFORMED"} · Purchase: {String(receipt.purchaseAuthorized === true)} · Release: {String(receipt.releaseAuthorized === true)} · Source download: {String(receipt.sourceDownloadAllowed === true)}</p>
-                {receipt.trialStage === 4 && receipt.passed && (jobId || session?.jobId) && (
-                  <button type="button" onClick={() => void runStage5Verification()} disabled={verificationBusy} className="w-full rounded-lg border border-emerald-700 bg-emerald-950/40 px-4 py-3 font-semibold text-emerald-200 disabled:opacity-50">
-                    {verificationBusy ? "REQUESTING STAGE 5…" : "STAGE 5 · REQUEST INDEPENDENT VERIFICATION"}
-                  </button>
-                )}
-                {verificationStatus && <p className="rounded-lg border border-emerald-800 bg-emerald-950/30 p-3 text-xs text-emerald-200" role="status">{verificationStatus}</p>}
-              </div>
+            {history.length > 1 && (
+              <details className="mt-4 rounded-lg border border-slate-800 bg-slate-950 p-3">
+                <summary className="cursor-pointer text-sm font-medium">Earlier submissions ({history.length - 1})</summary>
+                <div className="mt-3 space-y-2">
+                  {history.slice(1).map(item => (
+                    <button key={item.id} type="button" onClick={() => setProblem(item)} className="block w-full rounded-lg bg-slate-900 p-3 text-left hover:bg-slate-800">
+                      <span className="block text-sm font-medium">{item.title}</span>
+                      <span className="mt-1 block text-xs text-slate-500">{item.status} · {item.id}</span>
+                    </button>
+                  ))}
+                </div>
+              </details>
             )}
-          </>
+            <div className="mt-4 rounded-lg border border-amber-900/60 bg-amber-950/20 p-3 text-xs leading-5 text-amber-200">
+              Purchase, publication, and release are not authorized by candidate generation or a sandbox test. Independent verification and existing approval gates remain separate.
+            </div>
+          </section>
         )}
 
-        {error && <p className="mt-4 rounded-lg border border-rose-800 bg-rose-950/40 p-3 text-sm text-rose-200" role="alert">{error}</p>}
-        {status && <p className="mt-4 rounded-lg border border-emerald-800 bg-emerald-950/30 p-3 text-sm text-emerald-200" role="status">{status}</p>}
+        {marketplaceSession && (
+          <section className="mt-5 rounded-2xl border border-slate-800 bg-slate-900/80 p-4 sm:p-6">
+            <h2 className="text-lg font-semibold">Marketplace test session</h2>
+            <p className="mt-2 text-xs text-slate-400">Session {marketplaceSession.sessionId} · expires {new Date(marketplaceSession.expiresAt).toLocaleString()} · {marketplaceSession.maxRuns} runs</p>
+            <button type="button" onClick={() => void runMarketplaceJit()} disabled={running} className="mt-3 flex w-full items-center justify-center gap-2 rounded-lg border border-cyan-700 px-4 py-3 font-semibold text-cyan-200 hover:bg-cyan-950 disabled:opacity-50">
+              <Play size={16} /> {running ? "Running marketplace test…" : "Run selected marketplace JIT"}
+            </button>
+          </section>
+        )}
 
-        <div className="mt-7 border-t border-slate-800 pt-5 text-xs leading-5 text-slate-500">
-          <p>PROVE BEFORE POWER · Each anonymous identity is isolated by its own tenant claim.</p>
-          <p className="mt-2">Guest preview output is not independent verification. Purchase, release, and source delivery remain disabled.</p>
-        </div>
+        {sessionLoading && <p className="mt-5 flex items-center gap-2 text-sm text-slate-400"><LoaderCircle size={16} className="animate-spin" /> Opening your temporary workspace…</p>}
+        {error && <p className="mt-5 rounded-lg border border-rose-800 bg-rose-950/40 p-3 text-sm text-rose-200" role="alert">{error}</p>}
+        {notice && <p className="mt-5 rounded-lg border border-emerald-800 bg-emerald-950/30 p-3 text-sm text-emerald-200" role="status">{notice}</p>}
+
+        <footer className="mt-7 flex flex-wrap justify-between gap-2 border-t border-slate-800 pt-4 text-xs text-slate-500">
+          <span>PROVE BEFORE POWER</span>
+          <span>CAPABILITY ≠ AUTHORITY ≠ AUTHORIZATION ≠ EXECUTION</span>
+        </footer>
       </section>
     </main>
   );
