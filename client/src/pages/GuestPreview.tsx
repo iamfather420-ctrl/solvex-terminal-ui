@@ -65,6 +65,8 @@ export default function GuestPreview() {
   const [evidence, setEvidence] = useState<Record<string, unknown> | null>(null);
   const [error, setError] = useState("");
   const [notice, setNotice] = useState("");
+  const [focusTerminal, setFocusTerminal] = useState(false);
+  const progressRef = useRef<HTMLElement | null>(null);
   const [selectedProductId, setSelectedProductId] = useState(() => new URLSearchParams(window.location.search).get("productId") ?? "");
 
   const loadProblem = useCallback(async (active: WorkspaceSession, problemId: string) => {
@@ -210,7 +212,7 @@ export default function GuestPreview() {
     }
   };
 
-  const startTrial = async (requestedProblemId = problem?.id) => {
+  async function startTrial(requestedProblemId = problem?.id) {
     if (!session || !requestedProblemId || trialBusy) return;
     setTrialBusy(true);
     setError("");
@@ -229,7 +231,7 @@ export default function GuestPreview() {
     } finally {
       setTrialBusy(false);
     }
-  };
+  }
 
   const createGuestTestGrant = async () => {
     if (!session || !job || grantBusy) return;
