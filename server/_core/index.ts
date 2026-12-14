@@ -13,6 +13,7 @@ import { runOpenAIIntegrationTest } from "../openaiIntegrationTest";
 import { runLlmIntegrationSuite } from "../llmIntegrationSuite";
 import { registerStorageProxy } from "./storageProxy";
 import { isUsableChatCompletion } from "../openaiResponse";
+import { isGuestPreviewGatewayPath } from "../guestPreviewGateway";
 import { executeSolvexJitArtifact, inspectSolvexReadiness, retrieveSolvexEvidence, retrieveSolvexJitArtifact, runSolvexVerification } from "../solvexAdapter";
 
 async function authenticate(req: Request) {
@@ -295,7 +296,7 @@ async function proxyGuestPreview(req: Request, res: Response) {
   }
   const incoming = new URL(req.originalUrl, "https://uarefake.space");
   const suffix = incoming.pathname.replace(/^\/api\/guest-preview/, "");
-  if (!/^\/sessions(?:\/[0-9a-f-]{36}\/runs)?$/i.test(suffix)) {
+  if (!isGuestPreviewGatewayPath(suffix)) {
     return res.status(404).set("Cache-Control", "no-store").json({ state: "GUEST_PREVIEW_ROUTE_NOT_FOUND" });
   }
   const body = req.body === undefined ? "{}" : JSON.stringify(req.body);
