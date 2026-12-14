@@ -9,6 +9,7 @@ type PreviewReceipt = {
   passed: boolean;
   solutionJobId?: string | null;
   grantId?: string | null;
+  candidateId?: string | null;
   trialStage?: number | null;
   runtime?: string;
   output?: string;
