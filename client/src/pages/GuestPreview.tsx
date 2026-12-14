@@ -383,6 +383,7 @@ export default function GuestPreview() {
               <span className="rounded-full bg-slate-800 px-3 py-1">{problem.status}</span>
               {job && <span className="rounded-full bg-slate-800 px-3 py-1">Job: {job.status}</span>}
             </div>}
+            {problem && <p className="mt-2 break-all font-mono text-[11px] text-slate-500">Submission receipt: {problem.id}{job ? ` · Solution job: ${job.id}` : ""}</p>}
             {job && (
               <>
                 <div className="mt-4 grid gap-3 sm:grid-cols-2">
