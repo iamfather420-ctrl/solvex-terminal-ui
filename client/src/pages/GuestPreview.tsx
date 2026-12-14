@@ -326,7 +326,7 @@ export default function GuestPreview() {
   return (
     <main className="min-h-screen bg-slate-950 px-4 py-6 text-slate-100 sm:px-6 sm:py-10">
       <section className="mx-auto w-full max-w-4xl">
-        <a href="/" className="inline-flex items-center gap-2 text-sm text-cyan-300 hover:text-cyan-200"><ArrowLeft size={15} /> Back</a>
+        <a href="https://uarefake.com" className="inline-flex items-center gap-2 text-sm text-cyan-300 hover:text-cyan-200"><ArrowLeft size={15} /> Back to SOLVEX</a>
         <header className="mb-7 mt-7">
           <div className="flex items-center gap-2 text-xs font-semibold uppercase tracking-[0.2em] text-cyan-300"><ShieldCheck size={16} /> SOLVEX · Infinite Space Solution Engine</div>
           <h1 className="mt-3 text-3xl font-semibold tracking-tight sm:text-4xl">Your problem-solving workspace</h1>
