@@ -217,6 +217,13 @@ export default function Home() {
           </div>
         </section>
 
+        <section className="daisy-banner" aria-label="Daisy AI OS coming soon">
+          <img
+            src="/daisy-ai-os-banner.png"
+            alt="Daisy AI OS coming soon — smarter, safer, more powerful"
+          />
+        </section>
+
         <footer className="uarefake-footer">
           <span><FileCheck2 size={13} /> SOLVEX · INFINITE SPACE SOLUTION ENGINE</span>
           {import.meta.env.VITE_SOLVEX_GUEST_EXPERIMENT === "true" && (
