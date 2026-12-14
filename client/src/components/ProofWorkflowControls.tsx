@@ -23,6 +23,8 @@ type Job = {
   status?: string;
   stages?: Stage[];
   source_sha256?: string | null;
+  jit_candidate_sha256?: string | null;
+  jit_candidate_format?: string | null;
   started_at?: string | null;
   finished_at?: string | null;
 };
@@ -287,7 +289,7 @@ export function ProofWorkflowControls({ authenticated }: { authenticated: boolea
                     <button className="button" type="button" disabled={starting} onClick={() => void startTrial()}><Play size={15} /> {starting ? "STARTING CUSTOMER TRIAL…" : hasJob ? "START BOUNDED TEST" : "START SOLUTION + BOUNDED TEST"}</button>
                   </div>
                 )}
-                {hasJob && jobStatus === "REVIEW_REQUIRED" && selectedJob?.source_sha256 && (
+                {hasJob && jobStatus === "REVIEW_REQUIRED" && selectedJob?.source_sha256 && selectedJob?.jit_candidate_sha256 && selectedJob?.jit_candidate_format === "node-esm-default-function-v1" && (
                   <div style={{ display: "grid", gap: 8, border: "1px solid var(--line-strong)", borderRadius: 8, padding: 12 }}>
                     <div className="panel-title">STAGE 4 · CUSTOMER JIT CANDIDATE TEST</div>
                     <p className="status-text">The exact candidate artifact is ready for a bounded customer-controlled test. The grant is tenant-owned, short-lived, digest-bound, and limited to three runs. Stage 5 independent verification remains separate and cannot begin until a successful Stage 4 receipt is persisted.</p>
