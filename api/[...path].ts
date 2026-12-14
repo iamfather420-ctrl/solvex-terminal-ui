@@ -55,7 +55,8 @@ export default async function apiPath(req: GatewayRequest, res: GatewayResponse)
     const path = resolveApiPath(req.url, req.query?.path);
     if (!path) return send(res, 404, { state: "API_ROUTE_NOT_FOUND" });
     const upstreamPath = path === "/api/login" || path === "/api/callback" || path === "/api/logout"
-      || path.startsWith("/api/auth/") || path.startsWith("/api/mobile-auth/") || path.startsWith("/api/enterprise/");
+      || path.startsWith("/api/auth/") || path.startsWith("/api/mobile-auth/")
+      || path.startsWith("/api/enterprise/") || path.startsWith("/api/guest-preview/");
     if (!upstreamPath) {
       if (!isLocalApiPath(path)) return send(res, 404, { state: "API_ROUTE_NOT_FOUND" });
       const incoming = new URL(req.url ?? "/", "https://uarefake.space");
@@ -81,7 +82,10 @@ export default async function apiPath(req: GatewayRequest, res: GatewayResponse)
     if (!["GET", "HEAD"].includes(req.method.toUpperCase()) && req.body != null) {
       body = typeof req.body === "string" ? req.body : Buffer.isBuffer(req.body) ? req.body.toString("utf8") : JSON.stringify(req.body);
     }
-    const upstream = await fetch(new URL(path + incoming.search, UPSTREAM), {
+    const targetPath = path.startsWith("/api/guest-preview/")
+      ? path.replace(/^\/api\/guest-preview(?=\/)/, "/kinetic/guest-preview")
+      : path;
+    const upstream = await fetch(new URL(targetPath + incoming.search, UPSTREAM), {
       method: req.method, headers, body, redirect: "manual", cache: "no-store", signal: AbortSignal.timeout(65_000),
     });
     const location = upstream.headers.get("location");

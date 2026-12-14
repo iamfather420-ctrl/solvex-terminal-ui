@@ -1,7 +1,7 @@
 import { readdirSync, statSync } from "node:fs";
 import path from "node:path";
 import { describe, expect, it, vi, afterEach } from "vitest";
-import { browserFacingLocation, isUpstreamApiPath, proxyToKinetic, resolveApiPath, type GatewayResponse } from "./enterpriseGateway";
+import { browserFacingLocation, isUpstreamApiPath, kineticUpstreamPath, proxyToKinetic, resolveApiPath, type GatewayResponse } from "./enterpriseGateway";
 
 function responseStub() {
   const headers = new Map<string, string | number | readonly string[]>();
@@ -12,7 +12,7 @@ function responseStub() {
     status(code: number) { status = code; return res; },
     json(value: unknown) { body = JSON.stringify(value); res.headersSent = true; return res; },
     setHeader(name: string, value: string | number | readonly string[]) { headers.set(name.toLowerCase(), value); return res; },
-    end() { res.headersSent = true; return res; },
+    end(value?: Buffer) { if (value) body = value.toString("utf8"); res.headersSent = true; return res; },
   } as GatewayResponse;
   return { res, get status() { return status; }, get body() { return body; }, headers };
 }
@@ -31,9 +31,18 @@ describe("terminal enterprise gateway", () => {
       "/api/enterprise/problems",
       "/api/enterprise/solution-jobs/00000000-0000-4000-8000-000000000000",
       "/api/enterprise/solution-jobs/00000000-0000-4000-8000-000000000000/customer-evidence",
+      "/api/guest-preview/sessions",
+      "/api/guest-preview/sessions/00000000-0000-4000-8000-000000000000/runs",
     ]) expect(isUpstreamApiPath(route)).toBe(true);
     expect(isUpstreamApiPath("/api/kinetic/execute")).toBe(false);
     expect(isUpstreamApiPath("/kinetic/solve-node-free")).toBe(false);
+  });
+
+  it("maps browser guest-preview API paths to the Kinetic route namespace", () => {
+    expect(kineticUpstreamPath("/api/guest-preview/sessions")).toBe("/kinetic/guest-preview/sessions");
+    expect(kineticUpstreamPath("/api/guest-preview/sessions/00000000-0000-4000-8000-000000000000/runs"))
+      .toBe("/kinetic/guest-preview/sessions/00000000-0000-4000-8000-000000000000/runs");
+    expect(kineticUpstreamPath("/api/enterprise/problems")).toBe("/api/enterprise/problems");
   });
 
   it("rebuilds nested Vercel paths from the catch-all query", () => {
@@ -49,6 +58,26 @@ describe("terminal enterprise gateway", () => {
     expect(browserFacingLocation(neon)).toBe(neon);
     expect(browserFacingLocation("https://attacker.example/workspace")).toBeNull();
     expect(browserFacingLocation("http://uarefake.space/")).toBeNull();
+  });
+
+  it("proxies guest preview requests to the Kinetic guest-preview route with identity and body intact", async () => {
+    const fetchMock = vi.fn(async () => new Response(JSON.stringify({ state: "GUEST_PREVIEW_DISABLED", releaseAuthorized: false }), {
+      status: 503, headers: { "content-type": "application/json" },
+    }));
+    vi.stubGlobal("fetch", fetchMock);
+    const stub = responseStub();
+    await proxyToKinetic({
+      method: "POST",
+      url: "/api/guest-preview/sessions",
+      headers: { host: "uarefake.space", authorization: "Bearer guest-token", "content-type": "application/json" },
+      body: { grantToken: "opaque-grant" },
+    }, stub.res, "/api/guest-preview/sessions");
+    expect(stub.status).toBe(503);
+    expect(stub.body).toContain("GUEST_PREVIEW_DISABLED");
+    const [target, init] = fetchMock.mock.calls[0] as unknown as [URL, RequestInit];
+    expect(target.pathname).toBe("/kinetic/guest-preview/sessions");
+    expect(new Headers(init.headers).get("authorization")).toBe("Bearer guest-token");
+    expect(init.body).toBe(JSON.stringify({ grantToken: "opaque-grant" }));
   });
 
   it("does not expose the Render host when the upstream callback redirects", async () => {

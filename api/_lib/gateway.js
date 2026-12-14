@@ -12,7 +12,8 @@ export function isUpstreamApiPath(path) {
     || path === "/api/logout"
     || path.startsWith("/api/auth/")
     || path.startsWith("/api/mobile-auth/")
-    || path.startsWith("/api/enterprise/");
+    || path.startsWith("/api/enterprise/")
+    || path.startsWith("/api/guest-preview/");
 }
 
 export function isLocalApiPath(path) {
@@ -52,6 +53,13 @@ export function browserFacingLocation(value) {
   return null;
 }
 
+export function kineticUpstreamPath(path) {
+  if (path === "/api/guest-preview" || path.startsWith("/api/guest-preview/")) {
+    return path.replace(/^\/api\/guest-preview(?=\/|$)/, "/kinetic/guest-preview");
+  }
+  return path;
+}
+
 export async function proxyToKinetic(req, res, path) {
   const host = first(req.headers.host).toLowerCase();
   if (!PUBLIC_HOSTS.has(host)) {
@@ -78,7 +86,7 @@ export async function proxyToKinetic(req, res, path) {
     return;
   }
 
-  const target = new URL(path + incoming.search, UPSTREAM);
+  const target = new URL(kineticUpstreamPath(path) + incoming.search, UPSTREAM);
   const upstream = await fetch(target, {
     method: req.method,
     headers,
