@@ -38,6 +38,8 @@ type ApiPayload = {
   worker_state?: string;
   worker_failure_stage?: string;
   worker_missing?: string[];
+  grantToken?: string;
+  grantId?: string;
   production_release_authorized?: boolean;
   delivery_authorized?: boolean;
 };
@@ -110,6 +112,7 @@ export function ProofWorkflowControls({ authenticated }: { authenticated: boolea
   const [jobs, setJobs] = useState<Record<string, Job>>({});
   const [loading, setLoading] = useState(false);
   const [starting, setStarting] = useState(false);
+  const [testingCandidate, setTestingCandidate] = useState(false);
   const [error, setError] = useState("");
   const [notice, setNotice] = useState("");
 
@@ -210,6 +213,33 @@ export function ProofWorkflowControls({ authenticated }: { authenticated: boolea
     }
   };
 
+  const startCustomerJitTest = async () => {
+    const jobId = selected?.solution_job_id;
+    if (!jobId || testingCandidate) return;
+    setTestingCandidate(true);
+    setError("");
+    setNotice("");
+    try {
+      const response = await fetch(
+        `/api/enterprise/solution-jobs/${encodeURIComponent(jobId)}/guest-test-grants`,
+        {
+          method: "POST",
+          credentials: "include",
+          cache: "no-store",
+          headers: { "content-type": "application/json" },
+          body: JSON.stringify({}),
+        },
+      );
+      const payload = await readApi(response);
+      if (!payload.grantToken) throw new Error("The enterprise service did not return a customer test grant.");
+      window.sessionStorage.setItem("solvex.customer.guest-test-grant", payload.grantToken);
+      window.location.assign(`/guest-preview?jobId=${encodeURIComponent(jobId)}`);
+    } catch (cause) {
+      setError(cause instanceof Error ? cause.message : "Customer JIT test grant was not confirmed.");
+      setTestingCandidate(false);
+    }
+  };
+
   const stages = Array.isArray(selectedJob?.stages) ? selectedJob.stages : [];
   const passedStages = stages.filter(stage => stage.status === "PASSED").length;
   const runningStage = stages.find(stage => stage.status === "RUNNING");
@@ -255,6 +285,15 @@ export function ProofWorkflowControls({ authenticated }: { authenticated: boolea
                   <div style={{ display: "grid", gap: 8 }}>
                     <p className="status-text">{hasJob ? "A candidate job is queued with its 21 stages initialized. Start dispatches this existing job; it does not create a duplicate." : "No candidate job is attached yet. Starting a trial uses the verified tenant session and the problem already persisted for this tenant."}</p>
                     <button className="button" type="button" disabled={starting} onClick={() => void startTrial()}><Play size={15} /> {starting ? "STARTING CUSTOMER TRIAL…" : hasJob ? "START BOUNDED TEST" : "START SOLUTION + BOUNDED TEST"}</button>
+                  </div>
+                )}
+                {hasJob && jobStatus === "REVIEW_REQUIRED" && selectedJob?.source_sha256 && (
+                  <div style={{ display: "grid", gap: 8, border: "1px solid var(--line-strong)", borderRadius: 8, padding: 12 }}>
+                    <div className="panel-title">STAGE 4 · CUSTOMER JIT CANDIDATE TEST</div>
+                    <p className="status-text">The exact candidate artifact is ready for a bounded customer-controlled test. The grant is tenant-owned, short-lived, digest-bound, and limited to three runs. Stage 5 independent verification remains separate and cannot begin until a successful Stage 4 receipt is persisted.</p>
+                    <button className="button" type="button" disabled={testingCandidate} onClick={() => void startCustomerJitTest()}>
+                      <Play size={15} /> {testingCandidate ? "PREPARING CUSTOMER TEST…" : "TEST EXACT JIT CANDIDATE"}
+                    </button>
                   </div>
                 )}
                 {hasJob && (
