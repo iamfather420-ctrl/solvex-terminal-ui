@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState, type FormEvent } from "react";
+import { useCallback, useEffect, useRef, useState, type FormEvent } from "react";
 import { ArrowLeft, FileCheck2, LoaderCircle, Play, RefreshCw, ShieldCheck } from "lucide-react";
 
 type WorkspaceSession = { id: string; token: string; expiresAt: string };
@@ -155,6 +155,12 @@ export default function GuestPreview() {
   useEffect(() => { void createWorkspaceSession(); }, [createWorkspaceSession]);
 
   useEffect(() => {
+    if (!focusTerminal || !problem?.id) return;
+    window.requestAnimationFrame(() => progressRef.current?.scrollIntoView({ behavior: "smooth", block: "start" }));
+    setFocusTerminal(false);
+  }, [focusTerminal, problem?.id]);
+
+  useEffect(() => {
     if (!session || !problem?.id || !job || !["QUEUED", "RUNNING"].includes(job.status)) return;
     const timer = window.setInterval(() => { void loadProblem(session, problem.id).catch(() => undefined); }, 8000);
     return () => window.clearInterval(timer);
@@ -182,13 +188,16 @@ export default function GuestPreview() {
       if (!body.problem?.id) throw new Error(body.state || `Problem persistence was not confirmed (HTTP ${response.status}).`);
       setProblem(body.problem);
       setHistory(previous => [body.problem!, ...previous.filter(item => item.id !== body.problem!.id)]);
-      setNotice(body.state || "Problem received.");
+      setFocusTerminal(true);
+      setNotice("Problem accepted. Opening your SOLVEX terminal and starting its bounded pre-purchase trial.");
       if (body.state === "CUSTOMER_TRIAL_WORKER_NOT_READY") {
-        setError(`Problem was saved. The existing enterprise worker is not ready: ${body.workerState ?? "NOT_CONFIGURED"}.`);
+        setError(`Problem was saved. The existing enterprise worker is not ready: ${body.workerState ?? "NOT_CONFIGURED"}. The terminal receipt remains available.`);
       } else if (!response.ok) {
-        setError(body.state || `Trial start returned HTTP ${response.status}; the saved problem remains available.`);
+        setError(body.state || `Problem was saved, but automatic trial dispatch returned HTTP ${response.status}.`);
       } else if (body.jobId) {
         await loadProblem(session, body.problem.id);
+      } else {
+        await startTrial(body.problem.id);
       }
       setTitle("");
       setIndustry("");
@@ -201,20 +210,20 @@ export default function GuestPreview() {
     }
   };
 
-  const startTrial = async () => {
-    if (!session || !problem || trialBusy) return;
+  const startTrial = async (requestedProblemId = problem?.id) => {
+    if (!session || !requestedProblemId || trialBusy) return;
     setTrialBusy(true);
     setError("");
     try {
-      const response = await fetch(`/api/guest-preview/workspace-sessions/${session.id}/problems/${problem.id}/customer-trial`, {
+      const response = await fetch(`/api/guest-preview/workspace-sessions/${session.id}/problems/${requestedProblemId}/customer-trial`, {
         method: "POST",
         headers: { Authorization: `Bearer ${session.token}`, Accept: "application/json" },
         cache: "no-store",
       });
       const body = await readJson<{ state?: string; jobId?: string; reason?: string }>(response);
       setNotice(body.state || "Trial request returned.");
-      if (!response.ok) setError(body.reason || body.state || `Trial request returned HTTP ${response.status}.`);
-      await loadProblem(session, problem.id);
+      if (!response.ok && body.state !== "CUSTOMER_TRIAL_ALREADY_ACTIVE") setError(body.reason || body.state || `Trial request returned HTTP ${response.status}.`);
+      await loadProblem(session, requestedProblemId);
     } catch (cause) {
       setError(cause instanceof Error ? cause.message : "Customer trial could not be started.");
     } finally {
@@ -410,9 +419,9 @@ export default function GuestPreview() {
         </section>
 
         {(problem || history.length > 0) && (
-          <section className="mt-5 rounded-2xl border border-slate-800 bg-slate-900/80 p-4 sm:p-6">
+          <section ref={progressRef} id="solution-terminal" tabIndex={-1} aria-label="SOLVEX terminal for accepted problem" className="mt-5 scroll-mt-6 rounded-2xl border border-cyan-900/70 bg-slate-900/90 p-4 outline-none sm:p-6">
             <div className="flex flex-wrap items-center justify-between gap-3">
-              <div><h2 className="text-lg font-semibold">Solution progress</h2><p className="mt-1 text-xs text-slate-400">{problem?.title}</p></div>
+              <div><h2 className="text-lg font-semibold">Your SOLVEX terminal</h2><p className="mt-1 text-xs text-slate-400">{problem?.title}</p></div>
               <button type="button" onClick={() => session && problem && void loadProblem(session, problem.id)} className="rounded-lg border border-slate-700 px-3 py-2 text-xs text-slate-300 hover:bg-slate-800">Refresh status</button>
             </div>
             {problem && <div className="mt-4 flex flex-wrap gap-2 text-xs">
@@ -456,8 +465,8 @@ export default function GuestPreview() {
               <div className="mt-4 rounded-lg border border-amber-900/60 bg-amber-950/20 p-3">
                 <p className="text-sm font-medium">Problem received and persisted</p>
                 <p className="mt-1 text-xs text-amber-200">The enterprise worker has not started a solution job yet.</p>
-                <button type="button" onClick={() => void startTrial()} disabled={trialBusy} className="mt-3 w-full rounded-lg border border-amber-800 px-4 py-3 text-sm font-semibold text-amber-100 hover:bg-amber-950 disabled:opacity-50">
-                  {trialBusy ? "Checking worker readiness…" : "Start customer trial"}
+                <button type="button" onClick={() => void startTrial(problem.id)} disabled={trialBusy} className="mt-3 w-full rounded-lg border border-amber-800 px-4 py-3 text-sm font-semibold text-amber-100 hover:bg-amber-950 disabled:opacity-50">
+                  {trialBusy ? "Checking worker readiness…" : "Retry trial dispatch"}
                 </button>
               </div>
             )}
