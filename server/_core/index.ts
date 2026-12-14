@@ -13,7 +13,7 @@ import { runOpenAIIntegrationTest } from "../openaiIntegrationTest";
 import { runLlmIntegrationSuite } from "../llmIntegrationSuite";
 import { registerStorageProxy } from "./storageProxy";
 import { isUsableChatCompletion } from "../openaiResponse";
-import { isGuestPreviewGatewayPath } from "../guestPreviewGateway";
+import { isGuestPreviewGatewayHost, isGuestPreviewGatewayPath } from "../guestPreviewGateway";
 import { executeSolvexJitArtifact, inspectSolvexReadiness, retrieveSolvexEvidence, retrieveSolvexJitArtifact, runSolvexVerification } from "../solvexAdapter";
 
 async function authenticate(req: Request) {
@@ -280,7 +280,7 @@ async function proxySolvexEnterprise(req: Request, res: Response) {
  */
 async function proxyGuestPreview(req: Request, res: Response) {
   const incomingHost = (req.headers.host || "").split(",")[0].trim().toLowerCase();
-  if (!new Set(["uarefake.space", "www.uarefake.space"]).has(incomingHost)) {
+  if (!isGuestPreviewGatewayHost(incomingHost)) {
     return res.status(400).set("Cache-Control", "no-store").json({ state: "UNTRUSTED_GUEST_PREVIEW_HOST" });
   }
   if (req.method !== "POST") return res.status(405).set("Allow", "POST").set("Cache-Control", "no-store").json({ state: "GUEST_PREVIEW_METHOD_NOT_ALLOWED" });
