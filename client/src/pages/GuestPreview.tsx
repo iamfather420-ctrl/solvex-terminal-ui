@@ -68,7 +68,7 @@ export default function GuestPreview() {
       const latest = items[0];
       setProblem(latest);
     }
-  }, [problem]);
+  }, []);
 
   const createWorkspaceSession = useCallback(async () => {
     setSessionLoading(true);
@@ -145,9 +145,12 @@ export default function GuestPreview() {
       };
       setProblem(created);
       setHistory(previous => [created, ...previous.filter(item => item.id !== created.id)]);
-      const required = (body.receipt as any)?.decomposition?.capabilitiesRequired;
-      if (Array.isArray(required) && required.length) {
-        setTestRecord(JSON.stringify(Object.fromEntries(required.map((key: string) => [key, "CUSTOMER_TEST_VALUE"])), null, 2));
+      const decomposition = body.receipt?.decomposition;
+      const requiredEntities = decomposition && typeof decomposition === "object" && "capabilitiesRequired" in decomposition
+        ? (decomposition as { capabilitiesRequired?: unknown }).capabilitiesRequired
+        : null;
+      if (Array.isArray(requiredEntities) && requiredEntities.every(key => typeof key === "string") && requiredEntities.length) {
+        setTestRecord(JSON.stringify(Object.fromEntries(requiredEntities.map(key => [key as string, "CUSTOMER_TEST_VALUE"])), null, 2));
       } else {
         setTestRecord("{\n  \"input\": \"CUSTOMER_TEST_VALUE\"\n}");
       }
