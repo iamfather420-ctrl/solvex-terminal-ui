@@ -47,6 +47,7 @@ export default function GuestPreview() {
   const [runBusy, setRunBusy] = useState(false);
   const [verificationBusy, setVerificationBusy] = useState(false);
   const [verificationStatus, setVerificationStatus] = useState("");
+  const [grantRevoking, setGrantRevoking] = useState(false);
   const [error, setError] = useState("");
   const [status, setStatus] = useState("");
 
@@ -170,6 +171,27 @@ export default function GuestPreview() {
     }
   };
 
+  const revokeCustomerGrant = async () => {
+    const targetJobId = jobId || session?.jobId || "";
+    const targetGrantId = session?.grantId || "";
+    if (!targetJobId || !targetGrantId || grantRevoking) return;
+    setGrantRevoking(true);
+    setError("");
+    try {
+      const response = await fetch(
+        `/api/enterprise/solution-jobs/${encodeURIComponent(targetJobId)}/guest-test-grants/${encodeURIComponent(targetGrantId)}/revoke`,
+        { method: "POST", credentials: "include", cache: "no-store", headers: { "content-type": "application/json" }, body: JSON.stringify({}) },
+      );
+      const payload = await response.json().catch(() => null);
+      if (!response.ok) throw new Error(payload?.reason || payload?.state || `Grant revocation failed (HTTP ${response.status}).`);
+      setStatus("Customer guest-test grant revoked. Further runs are blocked.");
+    } catch (cause) {
+      setError(cause instanceof Error ? cause.message : "Customer guest-test grant was not revoked.");
+    } finally {
+      setGrantRevoking(false);
+    }
+  };
+
   return (
     <main className="min-h-screen bg-slate-950 px-5 py-10 text-slate-100">
       <section className="mx-auto w-full max-w-2xl rounded-2xl border border-slate-800 bg-slate-900 p-7 shadow-2xl">
@@ -236,6 +258,11 @@ export default function GuestPreview() {
                 <div className="flex items-center gap-2 text-cyan-300"><Clock size={16} /> Guest test session</div>
                 <p className="break-all font-mono text-xs text-slate-400">Session {session.sessionId}</p>
                 <p className="text-xs text-slate-500">Expires {new Date(session.expiresAt).toLocaleString()} · Maximum runs {session.maxRuns}</p>
+                {session.grantId && session.jobId && (
+                  <button type="button" onClick={() => void revokeCustomerGrant()} disabled={grantRevoking} className="w-full rounded-lg border border-rose-800 bg-rose-950/30 px-3 py-2 text-xs font-semibold text-rose-200 disabled:opacity-50">
+                    {grantRevoking ? "REVOKING CUSTOMER GRANT…" : "REVOKE CUSTOMER TEST GRANT"}
+                  </button>
+                )}
                 <label className="block text-sm font-medium text-slate-200" htmlFor="guest-test-input">Test input (JSON object)</label>
                 <textarea
                   id="guest-test-input"
