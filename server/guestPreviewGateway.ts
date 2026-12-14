@@ -8,7 +8,7 @@ export function isGuestPreviewGatewayMethod(method: string, suffix: string): boo
   const normalized = method.trim().toUpperCase();
   if (normalized === "POST") return isGuestPreviewGatewayPath(suffix);
   if (normalized !== "GET") return false;
-  return /^\\/workspace-sessions\\/[0-9a-f-]{36}\\/(?:catalog|problems(?:\\/[0-9a-f-]{36})?|jobs\\/[0-9a-f-]{36}\\/customer-evidence)$/i.test(suffix);
+  return /^\/workspace-sessions\/[0-9a-f-]{36}\/(?:catalog|problems(?:\/[0-9a-f-]{36})?|jobs\/[0-9a-f-]{36}\/customer-evidence)$/i.test(suffix);
 }
 
 /** Accept guest terminal entry from the public site and the terminal domain only. */
