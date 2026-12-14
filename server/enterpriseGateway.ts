@@ -3,9 +3,15 @@ export {
   isLocalApiPath,
   resolveApiPath,
   browserFacingLocation,
-  kineticUpstreamPath,
   proxyToKinetic,
 } from "../api/_lib/gateway.js";
+
+export function kineticUpstreamPath(path: string): string {
+  if (path === "/api/guest-preview" || path.startsWith("/api/guest-preview/")) {
+    return path.replace(/^\/api\/guest-preview(?=\/|$)/, "/kinetic/guest-preview");
+  }
+  return path;
+}
 
 export type GatewayRequest = {
   method: string;
