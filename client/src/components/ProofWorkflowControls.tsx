@@ -293,6 +293,7 @@ export function ProofWorkflowControls({ authenticated }: { authenticated: boolea
                   <div style={{ display: "grid", gap: 8, border: "1px solid var(--line-strong)", borderRadius: 8, padding: 12 }}>
                     <div className="panel-title">STAGE 4 · CUSTOMER JIT CANDIDATE TEST</div>
                     <p className="status-text">The exact candidate artifact is ready for a bounded customer-controlled test. The grant is tenant-owned, short-lived, digest-bound, and limited to three runs. Stage 5 independent verification remains separate and cannot begin until a successful Stage 4 receipt is persisted.</p>
+                    <p className="status-text">Candidate SHA-256: <code>{selectedJob.jit_candidate_sha256}</code></p>
                     <button className="button" type="button" disabled={testingCandidate} onClick={() => void startCustomerJitTest()}>
                       <Play size={15} /> {testingCandidate ? "PREPARING CUSTOMER TEST…" : "TEST EXACT JIT CANDIDATE"}
                     </button>
