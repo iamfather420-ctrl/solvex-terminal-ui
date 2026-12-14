@@ -12,7 +12,7 @@ function responseStub() {
     status(code: number) { status = code; return res; },
     json(value: unknown) { body = JSON.stringify(value); res.headersSent = true; return res; },
     setHeader(name: string, value: string | number | readonly string[]) { headers.set(name.toLowerCase(), value); return res; },
-    end() { res.headersSent = true; return res; },
+    end(value?: Buffer) { if (value) body = value.toString("utf8"); res.headersSent = true; return res; },
   } as GatewayResponse;
   return { res, get status() { return status; }, get body() { return body; }, headers };
 }
