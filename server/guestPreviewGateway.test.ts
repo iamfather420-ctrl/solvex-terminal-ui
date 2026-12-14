@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { isGuestPreviewGatewayHost, isGuestPreviewGatewayPath } from "./guestPreviewGateway";
+import { isGuestPreviewGatewayHost, isGuestPreviewGatewayMethod, isGuestPreviewGatewayPath } from "./guestPreviewGateway";
 
 describe("guest preview gateway route policy", () => {
   it("accepts the public .com site and terminal .space hostnames", () => {
@@ -19,6 +19,19 @@ describe("guest preview gateway route policy", () => {
     expect(isGuestPreviewGatewayPath("/workspace-sessions/123e4567-e89b-42d3-a456-426614174000/jobs/223e4567-e89b-42d3-a456-426614174000/guest-test-grants")).toBe(true);
     expect(isGuestPreviewGatewayPath("/workspace-sessions/123e4567-e89b-42d3-a456-426614174000/jobs/223e4567-e89b-42d3-a456-426614174000/independent-assessment")).toBe(true);
     expect(isGuestPreviewGatewayPath("/workspace-sessions/123e4567-e89b-42d3-a456-426614174000/jobs/223e4567-e89b-42d3-a456-426614174000/customer-evidence")).toBe(true);
+  });
+  it("allows GET only for guest readback routes and POST for allowlisted writes", () => {
+    const session = "/workspace-sessions/123e4567-e89b-42d3-a456-426614174000";
+    const problem = "/problems/223e4567-e89b-42d3-a456-426614174000";
+    expect(isGuestPreviewGatewayMethod("GET", session + "/catalog")).toBe(true);
+    expect(isGuestPreviewGatewayMethod("GET", session + "/problems")).toBe(true);
+    expect(isGuestPreviewGatewayMethod("GET", session + problem)).toBe(true);
+    expect(isGuestPreviewGatewayMethod("GET", session + "/jobs/223e4567-e89b-42d3-a456-426614174000/customer-evidence")).toBe(true);
+    expect(isGuestPreviewGatewayMethod("GET", session + "/problems/223e4567-e89b-42d3-a456-426614174000/customer-trial")).toBe(false);
+    expect(isGuestPreviewGatewayMethod("POST", session + "/problems")).toBe(true);
+    expect(isGuestPreviewGatewayMethod("POST", session + problem + "/customer-trial")).toBe(true);
+    expect(isGuestPreviewGatewayMethod("PUT", session + "/problems")).toBe(false);
+    expect(isGuestPreviewGatewayMethod("DELETE", session + "/problems")).toBe(false);
   });
   it("retains legacy marketplace guest-session routes", () => {
     expect(isGuestPreviewGatewayPath("/identity")).toBe(true);
