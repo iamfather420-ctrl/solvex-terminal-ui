@@ -13,7 +13,7 @@ import { runOpenAIIntegrationTest } from "../openaiIntegrationTest";
 import { runLlmIntegrationSuite } from "../llmIntegrationSuite";
 import { registerStorageProxy } from "./storageProxy";
 import { isUsableChatCompletion } from "../openaiResponse";
-import { isGuestPreviewGatewayHost, isGuestPreviewGatewayPath } from "../guestPreviewGateway";
+import { isGuestPreviewGatewayHost, isGuestPreviewGatewayMethod, isGuestPreviewGatewayPath } from "../guestPreviewGateway";
 import { executeSolvexJitArtifact, inspectSolvexReadiness, retrieveSolvexEvidence, retrieveSolvexJitArtifact, runSolvexVerification } from "../solvexAdapter";
 
 async function authenticate(req: Request) {
@@ -283,7 +283,6 @@ async function proxyGuestPreview(req: Request, res: Response) {
   if (!isGuestPreviewGatewayHost(incomingHost)) {
     return res.status(400).set("Cache-Control", "no-store").json({ state: "UNTRUSTED_GUEST_PREVIEW_HOST" });
   }
-  if (req.method !== "POST") return res.status(405).set("Allow", "POST").set("Cache-Control", "no-store").json({ state: "GUEST_PREVIEW_METHOD_NOT_ALLOWED" });
   let base: URL;
   try {
     base = new URL(process.env.SOLVEX_KINETIC_URL || "https://solvex-kinetic-120-clone.onrender.com");
@@ -299,11 +298,16 @@ async function proxyGuestPreview(req: Request, res: Response) {
   if (!isGuestPreviewGatewayPath(suffix)) {
     return res.status(404).set("Cache-Control", "no-store").json({ state: "GUEST_PREVIEW_ROUTE_NOT_FOUND" });
   }
-  const body = req.body === undefined ? "{}" : JSON.stringify(req.body);
-  if (Buffer.byteLength(body, "utf8") > 64 * 1024) {
+  const method = req.method.toUpperCase();
+  if (!isGuestPreviewGatewayMethod(method, suffix)) {
+    return res.status(405).set("Allow", "GET, POST").set("Cache-Control", "no-store").json({ state: "GUEST_PREVIEW_METHOD_NOT_ALLOWED" });
+  }
+  const body = method === "POST" ? (req.body === undefined ? "{}" : JSON.stringify(req.body)) : undefined;
+  if (body !== undefined && Buffer.byteLength(body, "utf8") > 64 * 1024) {
     return res.status(413).set("Cache-Control", "no-store").json({ state: "GUEST_PREVIEW_REQUEST_TOO_LARGE" });
   }
-  const headers = new Headers({ accept: "application/json", "content-type": "application/json" });
+  const headers = new Headers({ accept: "application/json" });
+  if (body !== undefined) headers.set("content-type", "application/json");
   const authorization = req.headers.authorization;
   if (typeof authorization === "string" && authorization) headers.set("authorization", authorization);
   for (const name of ["x-request-id", "x-correlation-id"]) {
@@ -315,7 +319,7 @@ async function proxyGuestPreview(req: Request, res: Response) {
   try {
     const target = new URL(`/kinetic/guest-preview${suffix}${incoming.search}`, base);
     const upstream = await fetch(target, {
-      method: "POST", headers, body, redirect: "manual", cache: "no-store",
+      method, headers, ...(body === undefined ? {} : { body }), redirect: "manual", cache: "no-store",
       signal: AbortSignal.timeout(70_000),
     });
     if (upstream.status >= 300 && upstream.status < 400) {
