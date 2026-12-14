@@ -66,6 +66,7 @@ export default function GuestPreview() {
   const [error, setError] = useState("");
   const [notice, setNotice] = useState("");
   const [focusTerminal, setFocusTerminal] = useState(false);
+  const [terminalOpen, setTerminalOpen] = useState(false);
   const progressRef = useRef<HTMLElement | null>(null);
   const [selectedProductId, setSelectedProductId] = useState(() => new URLSearchParams(window.location.search).get("productId") ?? "");
 
@@ -191,7 +192,8 @@ export default function GuestPreview() {
       setProblem(body.problem);
       setHistory(previous => [body.problem!, ...previous.filter(item => item.id !== body.problem!.id)]);
       setFocusTerminal(true);
-      setNotice("Problem accepted. Opening your SOLVEX terminal and starting its bounded pre-purchase trial.");
+      setTerminalOpen(true);
+      setNotice("Problem accepted. Your SOLVEX terminal is open. Trial status will reflect the actual worker response.");
       if (body.state === "CUSTOMER_TRIAL_WORKER_NOT_READY") {
         setError(`Problem was saved. The existing enterprise worker is not ready: ${body.workerState ?? "NOT_CONFIGURED"}. The terminal receipt remains available.`);
       } else if (!response.ok) {
@@ -421,10 +423,13 @@ export default function GuestPreview() {
         </section>
 
         {(problem || history.length > 0) && (
-          <section ref={progressRef} id="solution-terminal" tabIndex={-1} aria-label="SOLVEX terminal for accepted problem" className="mt-5 scroll-mt-6 rounded-2xl border border-cyan-900/70 bg-slate-900/90 p-4 outline-none sm:p-6">
+          <section ref={progressRef} id="solution-terminal" tabIndex={-1} role={terminalOpen ? "dialog" : undefined} aria-modal={terminalOpen ? true : undefined} aria-label="SOLVEX terminal for accepted problem" className={terminalOpen ? "fixed inset-0 z-[100] m-0 min-h-screen w-full max-w-none overflow-y-auto rounded-none border-0 bg-slate-950 p-4 shadow-2xl outline-none sm:p-8" : "mt-5 scroll-mt-6 rounded-2xl border border-cyan-900/70 bg-slate-900/90 p-4 outline-none sm:p-6"}>
             <div className="flex flex-wrap items-center justify-between gap-3">
               <div><h2 className="text-lg font-semibold">Your SOLVEX terminal</h2><p className="mt-1 text-xs text-slate-400">{problem?.title}</p></div>
-              <button type="button" onClick={() => session && problem && void loadProblem(session, problem.id)} className="rounded-lg border border-slate-700 px-3 py-2 text-xs text-slate-300 hover:bg-slate-800">Refresh status</button>
+              <div className="flex items-center gap-2">
+                <button type="button" onClick={() => session && problem && void loadProblem(session, problem.id)} className="rounded-lg border border-slate-700 px-3 py-2 text-xs text-slate-300 hover:bg-slate-800">Refresh status</button>
+                {terminalOpen && <button type="button" onClick={() => setTerminalOpen(false)} className="rounded-lg border border-slate-700 px-3 py-2 text-xs text-slate-300 hover:bg-slate-800">Back to intake</button>}
+              </div>
             </div>
             {problem && <div className="mt-4 flex flex-wrap gap-2 text-xs">
               <span className="rounded-full bg-slate-800 px-3 py-1">{problem.status}</span>
@@ -466,7 +471,7 @@ export default function GuestPreview() {
             {problem && !job && (
               <div className="mt-4 rounded-lg border border-amber-900/60 bg-amber-950/20 p-3">
                 <p className="text-sm font-medium">Problem received and persisted</p>
-                <p className="mt-1 text-xs text-amber-200">The enterprise worker has not started a solution job yet.</p>
+                <p className="mt-1 text-xs text-amber-200">Your submission receipt is saved. No solution job exists yet, so generation has not started. This terminal will show the job here once the worker accepts it.</p>
                 <button type="button" onClick={() => void startTrial(problem.id)} disabled={trialBusy} className="mt-3 w-full rounded-lg border border-amber-800 px-4 py-3 text-sm font-semibold text-amber-100 hover:bg-amber-950 disabled:opacity-50">
                   {trialBusy ? "Checking worker readiness…" : "Retry trial dispatch"}
                 </button>
