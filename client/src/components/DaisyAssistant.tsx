@@ -24,6 +24,9 @@ export function DaisyAssistant({ authenticated, onPrepareProblem }: { authentica
   const [error, setError] = useState("");
   const [topologyStatus, setTopologyStatus] = useState("Daisy connects to the shared SOLVEX topology when the first-party model is available.");
   const recognitionRef = useRef<SpeechRecognitionLike | null>(null);
+  const pendingTranscriptRef = useRef("");
+  const releaseRequestedRef = useRef(false);
+  const recognitionEndedRef = useRef(false);
 
   async function sendMessage(value = input) {
     const prompt = value.trim();
@@ -84,16 +87,28 @@ export function DaisyAssistant({ authenticated, onPrepareProblem }: { authentica
       recognition.lang = "en-US";
       recognition.interimResults = false;
       recognition.maxAlternatives = 1;
+      pendingTranscriptRef.current = "";
+      releaseRequestedRef.current = false;
+      recognitionEndedRef.current = false;
       recognition.onresult = (resultEvent) => {
-        const transcript = resultEvent.results[0]?.[0]?.transcript?.trim();
-        if (transcript) void sendMessage(transcript);
+        const transcript = Array.from(resultEvent.results)
+          .map((item) => item[0]?.transcript?.trim() ?? "")
+          .filter(Boolean)
+          .join(" ");
+        if (transcript) pendingTranscriptRef.current = transcript;
       };
       recognition.onerror = () => {
         setError("Microphone input did not complete. Check browser microphone permission and try again.");
       };
       recognition.onend = () => {
+        recognitionEndedRef.current = true;
         recognitionRef.current = null;
         setListening(false);
+        if (releaseRequestedRef.current) {
+          const transcript = pendingTranscriptRef.current.trim();
+          pendingTranscriptRef.current = "";
+          if (transcript) void sendMessage(transcript);
+        }
       };
       recognitionRef.current = recognition;
       setError("");
@@ -107,10 +122,16 @@ export function DaisyAssistant({ authenticated, onPrepareProblem }: { authentica
   }
 
   function stopVoice() {
+    releaseRequestedRef.current = true;
     const recognition = recognitionRef.current;
-    if (!recognition) return;
-    try { recognition.stop(); } catch { /* The browser may already have stopped recognition. */ }
-    recognitionRef.current = null;
+    if (recognition) {
+      try { recognition.stop(); } catch { /* The browser may already have stopped recognition. */ }
+    }
+    if (recognitionEndedRef.current) {
+      const transcript = pendingTranscriptRef.current.trim();
+      pendingTranscriptRef.current = "";
+      if (transcript) void sendMessage(transcript);
+    }
     setListening(false);
   }
 
