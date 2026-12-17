@@ -15,6 +15,7 @@ import { registerStorageProxy } from "./storageProxy";
 import { isUsableChatCompletion } from "../openaiResponse";
 import { isGuestPreviewGatewayHost, isGuestPreviewGatewayMethod, isGuestPreviewGatewayPath } from "../guestPreviewGateway";
 import { executeSolvexJitArtifact, inspectSolvexReadiness, retrieveSolvexEvidence, retrieveSolvexJitArtifact, runSolvexVerification } from "../solvexAdapter";
+import daisyChatRouter from "../daisyProxy";
 
 async function authenticate(req: Request) {
   const user = await authenticateSolvexRequest(req);
@@ -349,6 +350,7 @@ export async function createApp(server: ReturnType<typeof createServer> = create
   app.use(express.json({ limit: "50mb" }));
   app.use(express.urlencoded({ limit: "50mb", extended: true }));
   app.get("/api/health", (_req, res) => res.json({ status: "ok", service: "shared-workspace", runner: process.env.WORKSPACE_ROOT ? "configured" : "waiting" }));
+  app.use("/api/daisy", daisyChatRouter);
   // Browser OIDC endpoints stay same-origin on the Terminal UI host. Kinetic owns the
   // authorization-code flow, callback validation, cookies, and tenant-session authority.
   for (const path of SOLVEX_AUTH_PATHS) app.get(path, proxySolvexAuth);
