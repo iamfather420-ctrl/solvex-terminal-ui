@@ -51,6 +51,8 @@ export function SolvexProblemIntake({ draftDescription = "" }: { draftDescriptio
   const [error, setError] = useState("");
   const [notice, setNotice] = useState("");
   const [busy, setBusy] = useState(false);
+  const [engineBusy, setEngineBusy] = useState(false);
+  const [engineNote, setEngineNote] = useState("");
   const [trialBusyId, setTrialBusyId] = useState<string | null>(null);
 
   async function load(silent = false) {
@@ -226,6 +228,54 @@ export function SolvexProblemIntake({ draftDescription = "" }: { draftDescriptio
     }
   };
 
+  const runCanonicalEngine = async () => {
+    if (!session) {
+      setError("The canonical engine requires a verified tenant session.");
+      return;
+    }
+    setEngineBusy(true);
+    setError("");
+    setEngineNote("");
+    try {
+      const response = await fetch("/api/daisy/problems/submit", {
+        method: "POST",
+        credentials: "include",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({
+          title: title.trim(),
+          description: description.trim(),
+          category: industry.trim(),
+          constraints: constraints.split("\n").map(value => value.trim()).filter(Boolean),
+          customerConfirmed: true,
+        }),
+      });
+      const payload = await readJson<{
+        success?: boolean;
+        status?: string | null;
+        state?: string | null;
+        problemId?: string | null;
+        releaseAuthorized?: boolean;
+        marketplaceAdmission?: string;
+        message?: string;
+        code?: string;
+      }>(response);
+      if (!response.ok && payload.releaseAuthorized === undefined) {
+        throw new Error(payload.message || payload.code || `Canonical engine did not run (HTTP ${response.status}).`);
+      }
+      if (payload.releaseAuthorized !== false) {
+        throw new Error("The engine response did not keep release blocked. Nothing was treated as authorized.");
+      }
+      const outcome = payload.problemId
+        ? `Canonical engine receipt ${payload.problemId}. Status ${payload.status ?? "recorded"}.`
+        : `Canonical engine did not issue a solution receipt (${payload.status ?? payload.state ?? payload.code ?? "not confirmed"}).`;
+      setEngineNote(`${outcome} Release remains blocked. Marketplace admission remains ${payload.marketplaceAdmission ?? "HUMAN_APPROVAL_REQUIRED"}. Sandbox acceptance: ${payload.success === true ? "yes" : "no"}.`);
+    } catch (cause) {
+      setError(cause instanceof Error ? cause.message : "The canonical engine did not complete.");
+    } finally {
+      setEngineBusy(false);
+    }
+  };
+
   const startCustomerTrial = async (problem: Problem) => {
     if (!session || !problem.customer_trial_available) return;
     setTrialBusyId(problem.id);
@@ -331,9 +381,13 @@ export function SolvexProblemIntake({ draftDescription = "" }: { draftDescriptio
             <label>Constraints <span>(one per line)</span>
               <textarea maxLength={12000} rows={3} value={constraints} onChange={event => setConstraints(event.target.value)} placeholder="Budget, compliance, timing, integrations…" />
             </label>
-            <button className="button button-primary" type="submit" disabled={busy || loading || !ready || !title.trim() || !industry.trim() || description.trim().length < 20}>
+            <button className="button button-primary" type="submit" disabled={busy || engineBusy || loading || !ready || !title.trim() || !industry.trim() || description.trim().length < 20}>
               {busy ? "Persisting securely…" : "Submit problem for human review"} <ArrowUpRight size={14} />
             </button>
+            <button className="button" type="button" onClick={() => void runCanonicalEngine()} disabled={busy || engineBusy || loading || !title.trim() || !industry.trim() || description.trim().length < 20}>
+              {engineBusy ? "Running the canonical engine…" : "Run this reviewed problem through the canonical engine"}
+            </button>
+            {engineNote && <p className="status-text" role="status">{engineNote}</p>}
           </form>
         )}
 

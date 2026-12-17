@@ -149,8 +149,14 @@ export function DaisyAssistant({ authenticated, onPrepareProblem }: { authentica
         <span className="terminal-lifecycle-caption" style={{ marginLeft: "auto" }}>CHAT ONLY · EXECUTION SEPARATE</span>
       </div>
       <p className="terminal-lifecycle-caption" style={{ margin: "0 0 12px", lineHeight: 1.6 }}>
-        Ask Daisy about SOLVEX concepts or how to use the terminal. She cannot see live job receipts or account data. Hold the microphone while you speak.
+        Ask Daisy about SOLVEX concepts or how to use the terminal. She cannot see live job receipts or account data. Hold the microphone while you speak. Nothing here uses a substitute computer voice.
       </p>
+      <details className="terminal-lifecycle-caption" style={{ margin: "0 0 12px" }}>
+        <summary>What this workspace can explain without running the engine</summary>
+        <p style={{ margin: "8px 0 0", lineHeight: 1.6 }}>
+          SOLVEX states a problem, proposes a solution, and keeps proof separate from the proposal. This chat does not submit a problem. Use the intake form, review the words, then either save it for human review or explicitly run the canonical engine. A sandbox result is not a release. Marketplace listing still needs a person to approve it after validation. Capability is not authority, authority is not authorization, and authorization is not execution. Information is not evidence, and evidence is not proof.
+        </p>
+      </details>
 
       <div style={{ display: "grid", gap: 8, maxHeight: 300, overflowY: "auto", padding: "10px", border: "1px solid var(--line)", borderRadius: 10, background: "rgba(0,0,0,.14)" }} aria-live="polite">
         {messages.length === 0 ? (
