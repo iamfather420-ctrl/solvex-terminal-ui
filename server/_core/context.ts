@@ -41,6 +41,9 @@ export async function authenticateSolvexRequest(req: Request): Promise<User | nu
   if (!tenantId || userId === undefined || !email || !payload.signed_token) {
     throw new Error("SOLVEX tenant-session returned HTTP success without the required tenant identity claims");
   }
+  // Keep the signed OIDC tenant token request-scoped for authenticated first-party service proxies.
+  // It is never written to the local database, browser storage, or logs.
+  (req as Request & { solvexSignedTenantToken?: string }).solvexSignedTenantToken = payload.signed_token;
 
   // A tenant-qualified stable key prevents the same identity in two tenants from
   // sharing a local workspace owner record. The client cannot supply this value.
