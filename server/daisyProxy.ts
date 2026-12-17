@@ -39,7 +39,7 @@ function blocked(res: Response, status: number, code: string, message: string) {
 }
 
 router.post("/chat", async (req, res) => {
-  let user;
+  let user: Awaited<ReturnType<typeof authenticateSolvexRequest>>;
   try {
     user = await authenticateSolvexRequest(req);
   } catch {
