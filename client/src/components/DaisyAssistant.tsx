@@ -1,0 +1,182 @@
+import { useRef, useState, type PointerEvent } from "react";
+import { Loader2, MessageCircle, Mic, Send } from "lucide-react";
+
+type DaisyMessage = { role: "user" | "assistant"; content: string };
+type SpeechResultLike = { 0?: { transcript?: string } };
+type SpeechEventLike = { results: ArrayLike<SpeechResultLike> };
+type SpeechRecognitionLike = {
+  lang: string;
+  interimResults: boolean;
+  maxAlternatives: number;
+  onresult: ((event: SpeechEventLike) => void) | null;
+  onerror: (() => void) | null;
+  onend: (() => void) | null;
+  start(): void;
+  stop(): void;
+};
+type SpeechRecognitionConstructor = new () => SpeechRecognitionLike;
+
+export function DaisyAssistant({ authenticated }: { authenticated: boolean }) {
+  const [messages, setMessages] = useState<DaisyMessage[]>([]);
+  const [input, setInput] = useState("");
+  const [sending, setSending] = useState(false);
+  const [listening, setListening] = useState(false);
+  const [error, setError] = useState("");
+  const [topologyStatus, setTopologyStatus] = useState("Daisy connects to the shared SOLVEX topology when the first-party model is available.");
+  const recognitionRef = useRef<SpeechRecognitionLike | null>(null);
+
+  async function sendMessage(value = input) {
+    const prompt = value.trim();
+    if (!prompt || sending || !authenticated) return;
+    const history = messages.slice(-20);
+    setMessages((current) => [...current, { role: "user", content: prompt }].slice(-40));
+    setInput("");
+    setSending(true);
+    setError("");
+    try {
+      const response = await fetch("/api/daisy/chat", {
+        method: "POST",
+        credentials: "include",
+        headers: { "Content-Type": "application/json", Accept: "application/json" },
+        cache: "no-store",
+        body: JSON.stringify({ prompt, history }),
+      });
+      const payload = await response.json() as {
+        success?: boolean;
+        status?: string;
+        text?: string;
+        code?: string;
+        message?: string;
+        brain?: { topology?: string; execution?: string };
+      };
+      if (!response.ok || payload.success !== true || payload.status !== "OK" || typeof payload.text !== "string" || !payload.text.trim()) {
+        throw new Error(payload.message || payload.code || `Daisy request failed (HTTP ${response.status}).`);
+      }
+      setMessages((current) => [...current, { role: "assistant", content: payload.text! }].slice(-40));
+      setTopologyStatus(
+        payload.brain?.topology === "SHARED_120_PARADOX_54_NODE_TETHER_BUBBLE"
+          ? "120 paradoxes · 54 functional nodes · Tether Bubble context connected. Chat does not execute nodes or release JIT software."
+          : "Daisy replied, but topology status was not returned.",
+      );
+    } catch (cause) {
+      setError(cause instanceof Error ? cause.message : "Daisy could not complete the request.");
+    } finally {
+      setSending(false);
+    }
+  }
+
+  function startVoice(event: PointerEvent<HTMLButtonElement>) {
+    event.preventDefault();
+    if (!authenticated || listening || sending) return;
+    const speechWindow = window as Window & {
+      SpeechRecognition?: SpeechRecognitionConstructor;
+      webkitSpeechRecognition?: SpeechRecognitionConstructor;
+    };
+    const Recognition = speechWindow.SpeechRecognition || speechWindow.webkitSpeechRecognition;
+    if (!Recognition) {
+      setError("Voice input is not supported in this browser. You can still type to Daisy.");
+      return;
+    }
+    try {
+      const recognition = new Recognition();
+      recognition.lang = "en-US";
+      recognition.interimResults = false;
+      recognition.maxAlternatives = 1;
+      recognition.onresult = (resultEvent) => {
+        const transcript = resultEvent.results[0]?.[0]?.transcript?.trim();
+        if (transcript) void sendMessage(transcript);
+      };
+      recognition.onerror = () => {
+        setError("Microphone input did not complete. Check browser microphone permission and try again.");
+      };
+      recognition.onend = () => {
+        recognitionRef.current = null;
+        setListening(false);
+      };
+      recognitionRef.current = recognition;
+      setError("");
+      setListening(true);
+      recognition.start();
+    } catch {
+      recognitionRef.current = null;
+      setListening(false);
+      setError("The microphone could not be started. Check browser permission and try again.");
+    }
+  }
+
+  function stopVoice() {
+    const recognition = recognitionRef.current;
+    if (!recognition) return;
+    try { recognition.stop(); } catch { /* The browser may already have stopped recognition. */ }
+    recognitionRef.current = null;
+    setListening(false);
+  }
+
+  return (
+    <section aria-label="Daisy SOLVEX assistant" style={{ borderTop: "1px solid var(--line)", padding: "16px", minWidth: 0 }}>
+      <div className="panel-title" style={{ marginBottom: 6 }}>
+        <MessageCircle size={16} />
+        <span>DAISY · SOLVEX GUIDE</span>
+        <span className="terminal-lifecycle-caption" style={{ marginLeft: "auto" }}>FIRST-PARTY LOCAL MODEL</span>
+      </div>
+      <p className="terminal-lifecycle-caption" style={{ margin: "0 0 12px", lineHeight: 1.6 }}>
+        Ask Daisy about your problem, the terminal, solution progress, receipts, or JIT testing. Hold the microphone while you speak.
+      </p>
+
+      <div style={{ display: "grid", gap: 8, maxHeight: 300, overflowY: "auto", padding: "10px", border: "1px solid var(--line)", borderRadius: 10, background: "rgba(0,0,0,.14)" }} aria-live="polite">
+        {messages.length === 0 ? (
+          <p className="terminal-lifecycle-caption" style={{ margin: 0 }}>Daisy is ready to explain the workspace. A conversation does not submit or execute a business problem.</p>
+        ) : messages.map((message, index) => (
+          <div key={index} style={{ justifySelf: message.role === "user" ? "end" : "start", maxWidth: "92%", padding: "9px 11px", borderRadius: 10, border: "1px solid var(--line)", background: message.role === "user" ? "rgba(74,132,205,.18)" : "rgba(255,255,255,.045)", whiteSpace: "pre-wrap", overflowWrap: "anywhere", fontSize: 13, lineHeight: 1.55 }}>
+            <strong style={{ display: "block", fontSize: 10, letterSpacing: ".08em", opacity: .7, marginBottom: 4 }}>{message.role === "user" ? "YOU" : "DAISY"}</strong>
+            {message.content}
+          </div>
+        ))}
+        {sending && <div className="terminal-lifecycle-caption">Daisy is reasoning through the topology…</div>}
+      </div>
+
+      <div style={{ display: "flex", gap: 8, marginTop: 10, alignItems: "stretch" }}>
+        <textarea
+          value={input}
+          onChange={(event) => setInput(event.target.value)}
+          onKeyDown={(event) => {
+            if (event.key === "Enter" && !event.shiftKey) {
+              event.preventDefault();
+              void sendMessage();
+            }
+          }}
+          disabled={!authenticated || sending}
+          maxLength={8000}
+          rows={2}
+          aria-label="Message Daisy"
+          placeholder={authenticated ? "Ask Daisy a question…" : "Sign in to speak with Daisy."}
+          style={{ flex: 1, minWidth: 0, resize: "vertical", padding: 10, border: "1px solid var(--line)", borderRadius: 9, background: "var(--input, rgba(0,0,0,.2))", color: "inherit", font: "inherit" }}
+        />
+        <div style={{ display: "grid", gap: 6, minWidth: 76 }}>
+          <button type="button" onClick={() => void sendMessage()} disabled={!authenticated || sending || !input.trim()} aria-label="Send message to Daisy" className="uarefake-header-button uarefake-header-primary" style={{ justifyContent: "center" }}>
+            {sending ? <Loader2 size={15} className="animate-spin" /> : <Send size={15} />}
+            Send
+          </button>
+          <button
+            type="button"
+            onPointerDown={startVoice}
+            onPointerUp={stopVoice}
+            onPointerLeave={stopVoice}
+            onPointerCancel={stopVoice}
+            disabled={!authenticated || sending}
+            aria-label="Hold to speak to Daisy"
+            aria-pressed={listening}
+            className="uarefake-header-button"
+            style={{ justifyContent: "center", touchAction: "none", borderColor: listening ? "var(--accent, #64b5f6)" : undefined }}
+          >
+            <Mic size={15} />
+            {listening ? "Listening" : "Hold"}
+          </button>
+        </div>
+      </div>
+
+      <p className="terminal-lifecycle-caption" style={{ margin: "10px 0 0", lineHeight: 1.6 }}>{topologyStatus}</p>
+      {error && <p className="status-text status-blocked" role="alert" style={{ marginTop: 8 }}>{error}</p>}
+    </section>
+  );
+}
