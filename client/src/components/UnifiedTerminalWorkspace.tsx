@@ -1,3 +1,4 @@
+import { useState } from "react";
 import { FileCheck2, Play, ShieldCheck, TerminalSquare, Workflow } from "lucide-react";
 import { SolvexReviewGate } from "@/components/SolvexReviewGate";
 import { SolvexProblemIntake } from "@/components/SolvexProblemIntake";
@@ -16,6 +17,7 @@ export function UnifiedTerminalWorkspace({
   authenticated: boolean;
   role?: string;
 }) {
+  const [daisyDraft, setDaisyDraft] = useState("");
   const canReview = authenticated && ["OWNER", "ADMIN"].includes(String(role ?? "").toUpperCase());
   const requestedPanel = new URLSearchParams(window.location.search).get("tab");
   const initiallyOpen: Panel | undefined =
@@ -41,8 +43,11 @@ export function UnifiedTerminalWorkspace({
           <span>START WITH YOUR BUSINESS PROBLEM</span>
         </div>
         {role === "OWNER" && <AdminInquiryInbox />}
-        <SolvexProblemIntake />
-        <DaisyAssistant authenticated={authenticated} />
+        <SolvexProblemIntake draftDescription={daisyDraft} />
+        <DaisyAssistant authenticated={authenticated} onPrepareProblem={(description) => {
+          setDaisyDraft(description);
+          document.getElementById("solvex-intake")?.scrollIntoView({ behavior: "smooth", block: "start" });
+        }} />
       </section>
 
       <div style={{ borderTop: "1px solid var(--line)", padding: "4px 16px 14px" }}>
