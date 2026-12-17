@@ -12,6 +12,7 @@ import { nanoid } from "nanoid";
 import { registerStorageProxy } from "./storageProxy";
 import { isUsableChatCompletion } from "../openaiResponse";
 import { executeSolvexJitArtifact, inspectSolvexReadiness, retrieveSolvexEvidence, retrieveSolvexJitArtifact, runSolvexVerification } from "../solvexAdapter";
+import daisyChatRouter from "../daisyProxy";
 
 async function authenticate(req: Request) {
   const user = await authenticateSolvexRequest(req);
@@ -135,6 +136,7 @@ export function createApiApp() {
   app.use(express.json({ limit: "50mb" }));
   app.use(express.urlencoded({ limit: "50mb", extended: true }));
   app.get("/api/health", (_req, res) => res.json({ status: "ok", service: "shared-workspace", runner: process.env.WORKSPACE_ROOT ? "configured" : "waiting" }));
+  app.use("/api/daisy", daisyChatRouter);
   app.get("/api/platform/config.js", (_req, res) => res.set("Cache-Control", "no-store").type("application/javascript").send(publicPlatformScript()));
   registerStorageProxy(app);
   registerStorageProxy(app);

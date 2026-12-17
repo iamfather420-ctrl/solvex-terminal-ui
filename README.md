@@ -17,6 +17,8 @@ The single customer-facing terminal for the SOLVEX Infinite Space Solution Engin
 - **Identity and tenant authority:** Kinetic owns OIDC, verified membership, and session cookies.
 - **Persistence and engine execution:** Kinetic uses the enterprise Neon database and dispatches tenant-scoped jobs to the configured worker.
 - **Domain boundary:** `.space` is the customer entry point. The terminal does not require a separate local MySQL database for customer intake or proof workflow.
+- **Daisy assistant:** the terminal exposes a same-origin `/api/daisy/chat` route. The server validates the customer's SOLVEX session, forwards only the signed tenant token to the pinned Daisy Render service, and never accepts a browser-supplied tenant ID. Daisy receives the canonical instruction and bounded conversation history. The current chat endpoint does not assert or expose live Tether Bubble topology.
+- **Daisy boundary:** chat is explanatory and cannot execute nodes, create JIT software, verify a solution, or authorize release. Explicit problem execution remains in the authenticated Kinetic / enterprise lifecycle.
 
 ## Development
 
@@ -26,3 +28,13 @@ The single customer-facing terminal for the SOLVEX Infinite Space Solution Engin
 - `pnpm test` — test suite.
 
 Problem submission is not solution execution. Each later stage must be backed by its own authorized enterprise API response and evidence receipt.
+
+## Daisy terminal configuration
+
+The terminal service requires these server-side variables:
+
+- `DAISY_RENDER_BASE_URL`: the HTTPS origin of the Daisy Render service.
+- `DAISY_RENDER_ALLOWED_HOST`: the exact hostname pinned to that origin.
+- `DAISY_PROXY_SHARED_SECRET`: a shared secret of at least 32 characters, also configured on the Daisy Render service as `DAISY_PROXY_SHARED_SECRET`.
+
+The Daisy service also requires its existing `DATABASE_URL` for signed tenant-token verification. Keep all secret values in Render's environment settings; never commit them or expose them to the browser.

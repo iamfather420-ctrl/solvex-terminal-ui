@@ -34,7 +34,7 @@ async function readJson<T>(response: Response): Promise<T> {
   }
 }
 
-export function SolvexProblemIntake() {
+export function SolvexProblemIntake({ draftDescription = "" }: { draftDescription?: string }) {
   const [session, setSession] = useState<TenantSession | null>(null);
   const [loading, setLoading] = useState(true);
   const [ready, setReady] = useState(false);
@@ -176,6 +176,13 @@ export function SolvexProblemIntake() {
     return () => window.clearInterval(timer);
   }, []);
 
+  useEffect(() => {
+    const draft = draftDescription.trim();
+    if (!draft) return;
+    setDescription(draft.slice(0, 20_000));
+    setTitle((current) => current.trim() ? current : draft.split(/[\\n.!?]/)[0].trim().slice(0, 160));
+  }, [draftDescription]);
+
   const submit = async (event: FormEvent) => {
     event.preventDefault();
     if (!ready || !session) {
@@ -292,6 +299,11 @@ export function SolvexProblemIntake() {
           </div>
         )}
 
+        {draftDescription.trim() && (
+          <p className="status-text" role="status" style={{ margin: "10px 0" }}>
+            Prefilled from your Daisy conversation. Review and edit the title and description, choose the industry, and submit yourself. Nothing has been submitted or executed.
+          </p>
+        )}
         <div className="terminal-readiness-note" role="status">
           <span className={ready ? "terminal-readiness-indicator is-ready" : "terminal-readiness-indicator"} />
           <p>{readinessDetail}</p>
