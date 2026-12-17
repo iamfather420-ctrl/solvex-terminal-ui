@@ -22,7 +22,7 @@ export function DaisyAssistant({ authenticated, onPrepareProblem }: { authentica
   const [sending, setSending] = useState(false);
   const [listening, setListening] = useState(false);
   const [error, setError] = useState("");
-  const [topologyStatus, setTopologyStatus] = useState("Daisy connects to the shared SOLVEX topology when the first-party model is available.");
+  const [topologyStatus, setTopologyStatus] = useState("Daisy chat is explanatory only; node execution, verification, and release remain separate.");
   const recognitionRef = useRef<SpeechRecognitionLike | null>(null);
   const pendingTranscriptRef = useRef("");
   const releaseRequestedRef = useRef(false);
@@ -51,18 +51,14 @@ export function DaisyAssistant({ authenticated, onPrepareProblem }: { authentica
         text?: string;
         code?: string;
         message?: string;
-        brain?: { topology?: string; execution?: string };
+
       };
       if (!response.ok || payload.success !== true || payload.status !== "OK" || typeof payload.text !== "string" || !payload.text.trim()) {
         throw new Error(payload.message || payload.code || `Daisy request failed (HTTP ${response.status}).`);
       }
       const assistantMessage: DaisyMessage = { role: "assistant", content: payload.text! };
       setMessages((current) => [...current, assistantMessage].slice(-40));
-      setTopologyStatus(
-        payload.brain?.topology === "SHARED_120_PARADOX_54_NODE_TETHER_BUBBLE"
-          ? "120 paradoxes · 54 functional nodes · Tether Bubble context connected. Chat does not execute nodes or release JIT software."
-          : "Daisy replied, but topology status was not returned.",
-      );
+      setTopologyStatus("Daisy replied. This chat does not execute nodes, create JIT software, verify solutions, or authorize release.");
     } catch (cause) {
       setError(cause instanceof Error ? cause.message : "Daisy could not complete the request.");
     } finally {
@@ -150,22 +146,22 @@ export function DaisyAssistant({ authenticated, onPrepareProblem }: { authentica
       <div className="panel-title" style={{ marginBottom: 6 }}>
         <MessageCircle size={16} />
         <span>DAISY · SOLVEX GUIDE</span>
-        <span className="terminal-lifecycle-caption" style={{ marginLeft: "auto" }}>FIRST-PARTY LOCAL MODEL</span>
+        <span className="terminal-lifecycle-caption" style={{ marginLeft: "auto" }}>CHAT ONLY · EXECUTION SEPARATE</span>
       </div>
       <p className="terminal-lifecycle-caption" style={{ margin: "0 0 12px", lineHeight: 1.6 }}>
-        Ask Daisy about your problem, the terminal, solution progress, receipts, or JIT testing. Hold the microphone while you speak.
+        Ask Daisy about SOLVEX concepts or how to use the terminal. She cannot see live job receipts or account data. Hold the microphone while you speak.
       </p>
 
       <div style={{ display: "grid", gap: 8, maxHeight: 300, overflowY: "auto", padding: "10px", border: "1px solid var(--line)", borderRadius: 10, background: "rgba(0,0,0,.14)" }} aria-live="polite">
         {messages.length === 0 ? (
-          <p className="terminal-lifecycle-caption" style={{ margin: 0 }}>Daisy is ready to explain the workspace. A conversation does not submit or execute a business problem.</p>
+          <p className="terminal-lifecycle-caption" style={{ margin: 0 }}>Daisy can explain the workspace. A conversation does not submit or execute a business problem.</p>
         ) : messages.map((message, index) => (
           <div key={index} style={{ justifySelf: message.role === "user" ? "end" : "start", maxWidth: "92%", padding: "9px 11px", borderRadius: 10, border: "1px solid var(--line)", background: message.role === "user" ? "rgba(74,132,205,.18)" : "rgba(255,255,255,.045)", whiteSpace: "pre-wrap", overflowWrap: "anywhere", fontSize: 13, lineHeight: 1.55 }}>
             <strong style={{ display: "block", fontSize: 10, letterSpacing: ".08em", opacity: .7, marginBottom: 4 }}>{message.role === "user" ? "YOU" : "DAISY"}</strong>
             {message.content}
           </div>
         ))}
-        {sending && <div className="terminal-lifecycle-caption">Daisy is reasoning through the topology…</div>}
+        {sending && <div className="terminal-lifecycle-caption">Daisy is preparing a response…</div>}
       </div>
 
       <div style={{ display: "flex", gap: 8, marginTop: 10, alignItems: "stretch" }}>

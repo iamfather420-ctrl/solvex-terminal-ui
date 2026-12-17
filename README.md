@@ -17,7 +17,7 @@ The single customer-facing terminal for the SOLVEX Infinite Space Solution Engin
 - **Identity and tenant authority:** Kinetic owns OIDC, verified membership, and session cookies.
 - **Persistence and engine execution:** Kinetic uses the enterprise Neon database and dispatches tenant-scoped jobs to the configured worker.
 - **Domain boundary:** `.space` is the customer entry point. The terminal does not require a separate local MySQL database for customer intake or proof workflow.
-- **Daisy assistant:** the terminal exposes a same-origin `/api/daisy/chat` route. The server validates the customer's SOLVEX session, forwards only the signed tenant token to the pinned Daisy Render service, and never accepts a browser-supplied tenant ID. Daisy receives the canonical instruction, conversation history, and shared 120-paradox / 54-node Tether Bubble context.
+- **Daisy assistant:** the terminal exposes a same-origin `/api/daisy/chat` route. The server validates the customer's SOLVEX session, forwards only the signed tenant token to the pinned Daisy Render service, and never accepts a browser-supplied tenant ID. Daisy receives the canonical instruction and bounded conversation history. The current chat endpoint does not assert or expose live Tether Bubble topology.
 - **Daisy boundary:** chat is explanatory and cannot execute nodes, create JIT software, verify a solution, or authorize release. Explicit problem execution remains in the authenticated Kinetic / enterprise lifecycle.
 
 ## Development
