@@ -5,6 +5,7 @@ import { ProofStatusPanel } from "@/components/ProofStatusPanel";
 import { ProofWorkflowControls } from "@/components/ProofWorkflowControls";
 import { AdminInquiryInbox } from "@/components/AdminInquiryInbox";
 import { OperationalExecutionWorkspace } from "@/components/OperationalExecutionWorkspace";
+import { DaisyAssistant } from "@/components/DaisyAssistant";
 
 type Panel = "operations" | "terminal" | "evidence" | "review";
 
@@ -41,6 +42,7 @@ export function UnifiedTerminalWorkspace({
         </div>
         {role === "OWNER" && <AdminInquiryInbox />}
         <SolvexProblemIntake />
+        <DaisyAssistant authenticated={authenticated} />
       </section>
 
       <div style={{ borderTop: "1px solid var(--line)", padding: "4px 16px 14px" }}>
