@@ -29,7 +29,8 @@ export function DaisyAssistant({ authenticated }: { authenticated: boolean }) {
     const prompt = value.trim();
     if (!prompt || sending || !authenticated) return;
     const history = messages.slice(-20);
-    setMessages((current) => [...current, { role: "user", content: prompt }].slice(-40));
+    const userMessage: DaisyMessage = { role: "user", content: prompt };
+    setMessages((current) => [...current, userMessage].slice(-40));
     setInput("");
     setSending(true);
     setError("");
@@ -52,7 +53,8 @@ export function DaisyAssistant({ authenticated }: { authenticated: boolean }) {
       if (!response.ok || payload.success !== true || payload.status !== "OK" || typeof payload.text !== "string" || !payload.text.trim()) {
         throw new Error(payload.message || payload.code || `Daisy request failed (HTTP ${response.status}).`);
       }
-      setMessages((current) => [...current, { role: "assistant", content: payload.text! }].slice(-40));
+      const assistantMessage: DaisyMessage = { role: "assistant", content: payload.text! };
+      setMessages((current) => [...current, assistantMessage].slice(-40));
       setTopologyStatus(
         payload.brain?.topology === "SHARED_120_PARADOX_54_NODE_TETHER_BUBBLE"
           ? "120 paradoxes · 54 functional nodes · Tether Bubble context connected. Chat does not execute nodes or release JIT software."
