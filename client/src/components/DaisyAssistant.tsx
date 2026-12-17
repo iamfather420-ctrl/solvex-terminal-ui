@@ -16,7 +16,7 @@ type SpeechRecognitionLike = {
 };
 type SpeechRecognitionConstructor = new () => SpeechRecognitionLike;
 
-export function DaisyAssistant({ authenticated }: { authenticated: boolean }) {
+export function DaisyAssistant({ authenticated, onPrepareProblem }: { authenticated: boolean; onPrepareProblem?: (description: string) => void }) {
   const [messages, setMessages] = useState<DaisyMessage[]>([]);
   const [input, setInput] = useState("");
   const [sending, setSending] = useState(false);
@@ -114,6 +114,16 @@ export function DaisyAssistant({ authenticated }: { authenticated: boolean }) {
     setListening(false);
   }
 
+  function prepareProblemIntake() {
+    const customerContext = messages
+      .filter((message) => message.role === "user")
+      .map((message) => message.content.trim())
+      .filter(Boolean)
+      .join("\n\n")
+      .slice(0, 20_000);
+    if (customerContext) onPrepareProblem?.(customerContext);
+  }
+
   return (
     <section aria-label="Daisy SOLVEX assistant" style={{ borderTop: "1px solid var(--line)", padding: "16px", minWidth: 0 }}>
       <div className="panel-title" style={{ marginBottom: 6 }}>
@@ -177,6 +187,14 @@ export function DaisyAssistant({ authenticated }: { authenticated: boolean }) {
         </div>
       </div>
 
+      {onPrepareProblem && messages.some((message) => message.role === "user") && (
+        <div style={{ marginTop: 10, display: "flex", alignItems: "center", gap: 10, flexWrap: "wrap" }}>
+          <button type="button" className="uarefake-header-button" onClick={prepareProblemIntake} disabled={sending}>
+            Prepare problem intake from my messages
+          </button>
+          <span className="terminal-lifecycle-caption">Only your messages are copied. Review the form; nothing is submitted automatically.</span>
+        </div>
+      )}
       <p className="terminal-lifecycle-caption" style={{ margin: "10px 0 0", lineHeight: 1.6 }}>{topologyStatus}</p>
       {error && <p className="status-text status-blocked" role="alert" style={{ marginTop: 8 }}>{error}</p>}
     </section>
