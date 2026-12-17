@@ -10,6 +10,18 @@ describe("Daisy terminal proxy target", () => {
     expect(target?.toString()).toBe("https://daisy-haminja-staging.onrender.com/api/daisy-internal/chat");
   });
 
+  it("uses the same pinned host for an explicit engine submission", () => {
+    const target = resolveDaisyInternalTarget({
+      DAISY_RENDER_BASE_URL: "https://daisy-haminja-staging.onrender.com/",
+      DAISY_RENDER_ALLOWED_HOST: "daisy-haminja-staging.onrender.com",
+    }, "/api/daisy-internal/problems/submit");
+    expect(target?.toString()).toBe("https://daisy-haminja-staging.onrender.com/api/daisy-internal/problems/submit");
+    expect(resolveDaisyInternalTarget({
+      DAISY_RENDER_BASE_URL: "https://daisy-haminja-staging.onrender.com/",
+      DAISY_RENDER_ALLOWED_HOST: "daisy-haminja-staging.onrender.com",
+    }, "https://attacker.example/submit")).toBeNull();
+  });
+
   it("fails closed for missing, mismatched, credentialed, or non-HTTPS targets", () => {
     expect(resolveDaisyInternalTarget({})).toBeNull();
     expect(resolveDaisyInternalTarget({
