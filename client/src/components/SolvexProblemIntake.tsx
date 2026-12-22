@@ -478,7 +478,7 @@ export function SolvexProblemIntake({ draftDescription = "" }: { draftDescriptio
                     <strong>{problem.title}</strong>
                     <small>{problem.id}</small>
                     <small>
-                      Intake {label}
+                      Intake {label} · {problem.attachments_count ?? 0} attachment(s)
                       {problem.solution_job_id
                         ? ` · job ${job?.job?.status ?? problem.solution_job_status ?? job?.state ?? "UNVERIFIED"}`
                         : " · solution NOT_STARTED"}
