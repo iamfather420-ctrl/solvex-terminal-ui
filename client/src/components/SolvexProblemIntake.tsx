@@ -24,7 +24,7 @@ type JobView = {
 };
 type EvidenceView = { state?: string; required?: string[] };
 type SubmissionReceipt = { tenant_id: string; problem: Problem };
-type IntakeFile = { file: File; contentType: string };
+type IntakeFile = { file: File };
 
 async function readJson<T>(response: Response): Promise<T> {
   const raw = await response.text();
@@ -408,7 +408,7 @@ export function SolvexProblemIntake({ draftDescription = "" }: { draftDescriptio
                 disabled={busy}
                 onChange={event => {
                   const selected = Array.from(event.currentTarget.files ?? []);
-                  const combined = [...attachments, ...selected.map(file => ({ file, contentType: file.type }))];
+                  const combined = [...attachments, ...selected.map(file => ({ file }))];
                   const total = combined.reduce((sum, item) => sum + item.file.size, 0);
                   if (combined.length > 3 || combined.some(item => item.file.size < 1 || item.file.size > 524288) || total > 614400) {
                     setError("Choose up to 3 files, 512 KiB each, and 600 KiB combined.");
