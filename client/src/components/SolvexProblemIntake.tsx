@@ -207,7 +207,7 @@ export function SolvexProblemIntake({ draftDescription = "" }: { draftDescriptio
         const contentBase64 = btoa(binary);
         const digestBytes = await crypto.subtle.digest("SHA-256", bytes);
         const sha256 = Array.from(new Uint8Array(digestBytes), value => value.toString(16).padStart(2, "0")).join("");
-        return { fileName: file.name, contentType: file.type, sizeBytes: file.size, sha256, contentBase64 };
+        return { fileName: file.name, sizeBytes: file.size, sha256, contentBase64 };
       }));
       const response = await fetch("/api/enterprise/problems", {
         method: "POST",
