@@ -14,6 +14,7 @@ type Problem = {
   solution_job_id?: string | null;
   solution_job_status?: string | null;
   customer_trial_available?: boolean;
+  attachments_count?: number;
 };
 type JobView = {
   state?: string;
@@ -228,7 +229,7 @@ export function SolvexProblemIntake({ draftDescription = "" }: { draftDescriptio
       window.sessionStorage.setItem("solvex:last-problem-receipt", JSON.stringify(receipt));
       setSubmissionReceipt(receipt);
       setNotice(
-        `Persisted under the verified tenant. Problem ID: ${payload.problem?.id ?? "confirmed"}. Start the customer-controlled solution and bounded test below.`,
+        `Persisted under the verified tenant. Problem ID: ${payload.problem?.id ?? "confirmed"}. ${payload.problem.attachments_count ?? 0} supporting file(s) stored with this problem. Start the customer-controlled solution and bounded test below.`,
       );
       setTitle("");
       setIndustry("");
@@ -398,7 +399,7 @@ export function SolvexProblemIntake({ draftDescription = "" }: { draftDescriptio
             <label>Constraints <span>(one per line)</span>
               <textarea maxLength={12000} rows={3} value={constraints} onChange={event => setConstraints(event.target.value)} placeholder="Budget, compliance, timing, integrations…" />
             </label>
-            <label>Supporting files <span>(PDF, PNG, JPEG, TXT, JSON · up to 3 files · 512 KiB each · 768 KiB total)</span>
+            <label>Supporting files <span>(PDF, PNG, JPEG, TXT, JSON · up to 3 files · 512 KiB each · 600 KiB total)</span>
               <input
                 id="solvex-intake-files"
                 type="file"
@@ -409,8 +410,8 @@ export function SolvexProblemIntake({ draftDescription = "" }: { draftDescriptio
                   const selected = Array.from(event.currentTarget.files ?? []);
                   const combined = [...attachments, ...selected.map(file => ({ file, contentType: file.type }))];
                   const total = combined.reduce((sum, item) => sum + item.file.size, 0);
-                  if (combined.length > 3 || combined.some(item => item.file.size < 1 || item.file.size > 524288) || total > 786432) {
-                    setError("Choose up to 3 files, 512 KiB each, and 768 KiB combined.");
+                  if (combined.length > 3 || combined.some(item => item.file.size < 1 || item.file.size > 524288) || total > 614400) {
+                    setError("Choose up to 3 files, 512 KiB each, and 600 KiB combined.");
                     event.currentTarget.value = "";
                     return;
                   }
