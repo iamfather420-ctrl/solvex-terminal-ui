@@ -23,6 +23,7 @@ type JobView = {
 };
 type EvidenceView = { state?: string; required?: string[] };
 type SubmissionReceipt = { tenant_id: string; problem: Problem };
+type IntakeFile = { file: File; contentType: string };
 
 async function readJson<T>(response: Response): Promise<T> {
   const raw = await response.text();
@@ -48,6 +49,7 @@ export function SolvexProblemIntake({ draftDescription = "" }: { draftDescriptio
   const [industry, setIndustry] = useState("");
   const [description, setDescription] = useState("");
   const [constraints, setConstraints] = useState("");
+  const [attachments, setAttachments] = useState<IntakeFile[]>([]);
   const [error, setError] = useState("");
   const [notice, setNotice] = useState("");
   const [busy, setBusy] = useState(false);
@@ -195,6 +197,17 @@ export function SolvexProblemIntake({ draftDescription = "" }: { draftDescriptio
     setError("");
     setNotice("");
     try {
+      const encodedAttachments = await Promise.all(attachments.map(async ({ file }) => {
+        const bytes = new Uint8Array(await file.arrayBuffer());
+        let binary = "";
+        for (let offset = 0; offset < bytes.length; offset += 0x8000) {
+          binary += String.fromCharCode(...bytes.subarray(offset, Math.min(offset + 0x8000, bytes.length)));
+        }
+        const contentBase64 = btoa(binary);
+        const digestBytes = await crypto.subtle.digest("SHA-256", bytes);
+        const sha256 = Array.from(new Uint8Array(digestBytes), value => value.toString(16).padStart(2, "0")).join("");
+        return { fileName: file.name, contentType: file.type, sizeBytes: file.size, sha256, contentBase64 };
+      }));
       const response = await fetch("/api/enterprise/problems", {
         method: "POST",
         credentials: "include",
@@ -204,6 +217,7 @@ export function SolvexProblemIntake({ draftDescription = "" }: { draftDescriptio
           industry: industry.trim(),
           description: description.trim(),
           constraints: constraints.split("\n").map(value => value.trim()).filter(Boolean),
+          attachments: encodedAttachments,
         }),
       });
       const payload = await readJson<{ state?: string; problem?: Problem; message?: string }>(response);
@@ -220,6 +234,9 @@ export function SolvexProblemIntake({ draftDescription = "" }: { draftDescriptio
       setIndustry("");
       setDescription("");
       setConstraints("");
+      setAttachments([]);
+      const inputElement = document.getElementById("solvex-intake-files") as HTMLInputElement | null;
+      if (inputElement) inputElement.value = "";
       await load();
     } catch (cause) {
       setError(cause instanceof Error ? cause.message : "Submission failed.");
@@ -380,6 +397,38 @@ export function SolvexProblemIntake({ draftDescription = "" }: { draftDescriptio
             </label>
             <label>Constraints <span>(one per line)</span>
               <textarea maxLength={12000} rows={3} value={constraints} onChange={event => setConstraints(event.target.value)} placeholder="Budget, compliance, timing, integrations…" />
+            </label>
+            <label>Supporting files <span>(PDF, PNG, JPEG, TXT, JSON · up to 3 files · 512 KiB each · 768 KiB total)</span>
+              <input
+                id="solvex-intake-files"
+                type="file"
+                multiple
+                accept=".pdf,.png,.jpg,.jpeg,.txt,.json,application/pdf,image/png,image/jpeg,text/plain,application/json"
+                disabled={busy}
+                onChange={event => {
+                  const selected = Array.from(event.currentTarget.files ?? []);
+                  const combined = [...attachments, ...selected.map(file => ({ file, contentType: file.type }))];
+                  const total = combined.reduce((sum, item) => sum + item.file.size, 0);
+                  if (combined.length > 3 || combined.some(item => item.file.size < 1 || item.file.size > 524288) || total > 786432) {
+                    setError("Choose up to 3 files, 512 KiB each, and 768 KiB combined.");
+                    event.currentTarget.value = "";
+                    return;
+                  }
+                  setError("");
+                  setAttachments(combined);
+                }}
+              />
+              {attachments.length > 0 && (
+                <span className="status-text" role="status">
+                  {attachments.map(({ file }) => file.name + " (" + Math.ceil(file.size / 1024) + " KiB)").join(" · ")}
+                  <button className="button button-small" type="button" onClick={() => {
+                    setAttachments([]);
+                    const picker = document.getElementById("solvex-intake-files") as HTMLInputElement | null;
+                    if (picker) picker.value = "";
+                  }}>Remove files</button>
+                </span>
+              )}
+              <span className="status-text">Files are validated by their actual bytes and stored privately with this tenant's problem record. Submission and attachments are persisted together; they do not authorize execution or release.</span>
             </label>
             <button className="button button-primary" type="submit" disabled={busy || engineBusy || loading || !ready || !title.trim() || !industry.trim() || description.trim().length < 20}>
               {busy ? "Persisting securely…" : "Submit problem for human review"} <ArrowUpRight size={14} />
