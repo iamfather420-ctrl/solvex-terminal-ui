@@ -16,6 +16,7 @@ import { isUsableChatCompletion } from "../openaiResponse";
 import { isGuestPreviewGatewayHost, isGuestPreviewGatewayMethod, isGuestPreviewGatewayPath } from "../guestPreviewGateway";
 import { executeSolvexJitArtifact, inspectSolvexReadiness, retrieveSolvexEvidence, retrieveSolvexJitArtifact, runSolvexVerification } from "../solvexAdapter";
 import daisyChatRouter from "../daisyProxy";
+import { boundedMultipartChunks, MultipartRequestError, validateEnterpriseMultipart } from "../enterpriseMultipart";
 
 async function authenticate(req: Request) {
   const user = await authenticateSolvexRequest(req);
@@ -233,6 +234,17 @@ async function proxySolvexEnterprise(req: Request, res: Response) {
     return res.status(404).set("Cache-Control", "no-store").json({ state: "ENTERPRISE_ROUTE_NOT_FOUND" });
   }
   const target = new URL(req.originalUrl, base);
+  const isMultipart = /^multipart\/form-data\b/i.test(req.headers["content-type"] || "");
+  if (isMultipart && !(req.method.toUpperCase() === "POST" && path === "/api/enterprise/problems")) {
+    return res.status(404).set("Cache-Control", "no-store").json({ state: "MULTIPART_ROUTE_NOT_ALLOWED" });
+  }
+  if (isMultipart) {
+    try { validateEnterpriseMultipart(req.headers["content-type"], req.headers["content-length"]); }
+    catch (error) {
+      const status = error instanceof MultipartRequestError ? error.status : 400;
+      return res.status(status).set("Cache-Control", "no-store").json({ state: status === 413 ? "REQUEST_TOO_LARGE" : "INVALID_MULTIPART_REQUEST" });
+    }
+  }
   const headers = new Headers({ accept: req.headers.accept || "application/json" });
   for (const name of ["content-type", "cookie", "authorization", "origin", "user-agent", "x-request-id", "x-correlation-id"]) {
     const value = req.headers[name];
@@ -240,13 +252,15 @@ async function proxySolvexEnterprise(req: Request, res: Response) {
   }
   headers.set("x-forwarded-host", incomingHost);
   headers.set("x-forwarded-proto", "https");
+  if (isMultipart && typeof req.headers["content-length"] === "string") headers.set("content-length", req.headers["content-length"]);
   let body: BodyInit | undefined;
-  if (!["GET", "HEAD"].includes(req.method.toUpperCase()) && req.body !== undefined) {
+  if (isMultipart) body = boundedMultipartChunks(req) as unknown as BodyInit;
+  else if (!["GET", "HEAD"].includes(req.method.toUpperCase()) && req.body !== undefined) {
     body = typeof req.body === "string" ? req.body : JSON.stringify(req.body);
   }
   try {
     const upstream = await fetch(target, {
-      method: req.method, headers, body, redirect: "manual", cache: "no-store",
+      method: req.method, headers, body, ...(isMultipart ? { duplex: "half" } : {}), redirect: "manual", cache: "no-store",
       signal: AbortSignal.timeout(70_000),
     });
     res.status(upstream.status);
@@ -266,6 +280,13 @@ async function proxySolvexEnterprise(req: Request, res: Response) {
     if (req.method === "HEAD" || upstream.status === 204 || upstream.status === 304) return res.end();
     return res.end(Buffer.from(await upstream.arrayBuffer()));
   } catch (error) {
+    let nested: unknown = error;
+    while (nested instanceof Error) {
+      if (nested instanceof MultipartRequestError && !res.headersSent) {
+        return res.status(nested.status).set("Cache-Control", "no-store").json({ state: nested.status === 413 ? "REQUEST_TOO_LARGE" : "INVALID_MULTIPART_REQUEST" });
+      }
+      nested = nested.cause;
+    }
     console.error("[SOLVEX-ENTERPRISE-GATEWAY] upstream request failed", {
       method: req.method, path, error: error instanceof Error ? error.message : "unknown",
     });
