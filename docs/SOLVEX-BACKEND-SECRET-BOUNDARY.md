@@ -27,7 +27,7 @@ Full-Build current `main` (`ad2ea842d846de3058064ba76a555279f622e210`) already c
 - Kinetic work-item readback of the attachment manifest and bytes, followed by worker-side size and SHA-256 verification.
 - Text inclusion for UTF-8 TXT and JSON attachments, labelled as customer-provided untrusted input.
 
-The current worker does **not** perform text extraction from PDF or image attachments. It verifies their bytes and digest, records their manifest, and explicitly records that binary text extraction was not performed. Production application of migration 0023 must be verified separately; source presence is not proof that the live database has applied it.
+The current Full-Build `main` worker does **not** yet perform text extraction from PDF or image attachments. A separate draft PR, [Full-Build #480](https://github.com/iamfather420-ctrl/Full-Build/pull/480), proposes bounded native PDF text extraction in the existing Kinetic worker after tenant-scoped readback and SHA-256 verification. It is not merged or deployed. The PR explicitly records PDF extraction failures as `NOT_PERFORMED`; images remain `NOT_PERFORMED` because no local OCR engine is configured. Production application of migration 0023 must be verified separately; source presence is not proof that the live database has applied it.
 
 The unmerged `feature/problem-supporting-documents` branch contains a standalone extractor and test, but is 21 commits behind current Full-Build main. It is not part of the deployed engine and must not be described as active. Before integration, it must be ported onto current main, reconciled with the current 512 KiB intake contract and accepted MIME types, and tested for PDF/image failure behavior. No unsupported OCR capability may be claimed.
 
@@ -45,7 +45,7 @@ The unmerged `feature/problem-supporting-documents` branch contains a standalone
 2. Keep the terminal API payload, server-side validation, database MIME/size constraints, and worker attachment contract synchronized.
 3. Test cross-tenant reads/inserts, tampered signatures/digests, malformed base64, size limits, missing migrations, and unavailable persistence.
 4. Test that text attachments reach Kinetic only after server-side digest verification and remain marked untrusted.
-5. Test that PDF/image attachments are not represented as text-extracted until a real supported extractor is integrated.
+5. Review and pass Full-Build PR #480 before treating native PDF text extraction as active; verify that PDF/image attachments are not represented as text-extracted unless extraction actually succeeds.
 6. Verify the production Render service and database independently; repository commits and CI status alone do not prove deployment or migration state.
 
 ## Change boundary
