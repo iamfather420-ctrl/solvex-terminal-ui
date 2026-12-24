@@ -32,7 +32,7 @@ export function DaisyAssistant({ authenticated, onPrepareProblem }: { authentica
   const [error, setError] = useState("");
   const [osStatus, setOsStatus] = useState<DaisyOsStatus | null>(null);
   const [osStatusError, setOsStatusError] = useState("");
-  const [topologyStatus, setTopologyStatus] = useState("Daisy chat is explanatory only; node execution, verification, and release remain separate.");
+  const [topologyStatus, setTopologyStatus] = useState("Daisy OS guidance is tenant-scoped and unverified; customer software execution remains in SOLVEX.");
   const recognitionRef = useRef<SpeechRecognitionLike | null>(null);
   const pendingTranscriptRef = useRef("");
   const releaseRequestedRef = useRef(false);
@@ -70,7 +70,6 @@ export function DaisyAssistant({ authenticated, onPrepareProblem }: { authentica
   async function sendMessage(value = input) {
     const prompt = value.trim();
     if (!prompt || sending || !authenticated) return;
-    const history = messages.slice(-20);
     const userMessage: DaisyMessage = { role: "user", content: prompt };
     setMessages((current) => [...current, userMessage].slice(-40));
     setInput("");
@@ -82,7 +81,7 @@ export function DaisyAssistant({ authenticated, onPrepareProblem }: { authentica
         credentials: "include",
         headers: { "Content-Type": "application/json", Accept: "application/json" },
         cache: "no-store",
-        body: JSON.stringify({ prompt, history }),
+        body: JSON.stringify({ prompt }),
       });
       const payload = await response.json() as {
         success?: boolean;
@@ -90,7 +89,7 @@ export function DaisyAssistant({ authenticated, onPrepareProblem }: { authentica
         text?: string;
         code?: string;
         message?: string;
-
+        memory?: { status?: string; count?: number };
       };
       if (!response.ok || payload.success !== true || payload.status !== "OK" || typeof payload.text !== "string" || !payload.text.trim()) {
         throw new Error(payload.message || payload.code || `Daisy request failed (HTTP ${response.status}).`);
