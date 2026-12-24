@@ -1,5 +1,5 @@
-import { useEffect, useState, type FormEvent } from "react";
-import { AlertTriangle, ArrowUpRight, LockKeyhole, RefreshCw, ShieldCheck } from "lucide-react";
+import { useEffect, useRef, useState, type FormEvent } from "react";
+import { AlertTriangle, ArrowUpRight, LockKeyhole, Plus, RefreshCw, ShieldCheck, X } from "lucide-react";
 import { signOutNeonAuthSession } from "./useNeonAuthClient";
 
 type TenantSession = {
@@ -14,7 +14,6 @@ type Problem = {
   solution_job_id?: string | null;
   solution_job_status?: string | null;
   customer_trial_available?: boolean;
-  attachments_count?: number;
 };
 type JobView = {
   state?: string;
@@ -23,8 +22,20 @@ type JobView = {
   job?: { status?: string; source_sha256?: string | null };
 };
 type EvidenceView = { state?: string; required?: string[] };
-type SubmissionReceipt = { tenant_id: string; problem: Problem };
-type IntakeFile = { file: File };
+type SupportingDocumentReceipt = {
+  id: string; filename: string; mime_type: string; size_bytes: number; original_sha256: string;
+  extraction_status: string; extracted_sha256: string | null; inclusion: string; independent_verification: string;
+};
+type SubmissionReceipt = { tenant_id: string; problem: Problem; supporting_documents?: SupportingDocumentReceipt[] };
+type SupportingFile = { id: string; file: File; uploadStatus: string; extractionStatus: string };
+const SUPPORTING_FILE_EXTENSIONS = new Set(["pdf", "txt", "json", "png", "jpg", "jpeg"]);
+const SUPPORTING_FILE_LIMIT = 512 * 1024;
+const SUPPORTING_TOTAL_LIMIT = 600 * 1024;
+const SUPPORTING_COUNT_LIMIT = 3;
+
+function formatFileSize(bytes: number) {
+  return bytes < 1024 * 1024 ? `${(bytes / 1024).toFixed(0)} KB` : `${(bytes / (1024 * 1024)).toFixed(1)} MB`;
+}
 
 async function readJson<T>(response: Response): Promise<T> {
   const raw = await response.text();
@@ -50,13 +61,36 @@ export function SolvexProblemIntake({ draftDescription = "" }: { draftDescriptio
   const [industry, setIndustry] = useState("");
   const [description, setDescription] = useState("");
   const [constraints, setConstraints] = useState("");
-  const [attachments, setAttachments] = useState<IntakeFile[]>([]);
+  const [expectedOutcome, setExpectedOutcome] = useState("");
   const [error, setError] = useState("");
   const [notice, setNotice] = useState("");
   const [busy, setBusy] = useState(false);
   const [engineBusy, setEngineBusy] = useState(false);
   const [engineNote, setEngineNote] = useState("");
   const [trialBusyId, setTrialBusyId] = useState<string | null>(null);
+  const [supportingFiles, setSupportingFiles] = useState<SupportingFile[]>([]);
+  const fileInput = useRef<HTMLInputElement>(null);
+
+  const addSupportingFiles = (list: FileList | null) => {
+    if (!list) return;
+    const incoming = Array.from(list);
+    const accepted: SupportingFile[] = [];
+    const failures: string[] = [];
+    let total = supportingFiles.reduce((sum, item) => sum + item.file.size, 0);
+    for (const file of incoming) {
+      const ext = file.name.split(".").pop()?.toLowerCase() ?? "";
+      if (!SUPPORTING_FILE_EXTENSIONS.has(ext)) { failures.push(`${file.name}: unsupported file type.`); continue; }
+      if (file.size <= 0) { failures.push(`${file.name}: empty files are not allowed.`); continue; }
+      if (file.size > SUPPORTING_FILE_LIMIT) { failures.push(`${file.name}: exceeds the 512 KiB per-file limit.`); continue; }
+      if (supportingFiles.length + accepted.length >= SUPPORTING_COUNT_LIMIT) { failures.push(`Maximum ${SUPPORTING_COUNT_LIMIT} attachments.`); break; }
+      if (total + file.size > SUPPORTING_TOTAL_LIMIT) { failures.push("Attachments exceed the 600 KiB total limit."); continue; }
+      total += file.size;
+      accepted.push({ id: `${Date.now()}-${Math.random()}-${accepted.length}`, file, uploadStatus: "Selected; not uploaded", extractionStatus: "Pending server processing" });
+    }
+    if (accepted.length) setSupportingFiles(current => [...current, ...accepted]);
+    if (failures.length) setError(failures.join(" "));
+    if (fileInput.current) fileInput.current.value = "";
+  };
 
   async function load(silent = false) {
     if (!silent) setLoading(true);
@@ -127,8 +161,7 @@ export function SolvexProblemIntake({ draftDescription = "" }: { draftDescriptio
         nextProblems = Array.isArray(listBody.problems) ? listBody.problems : [];
         setProblems(nextProblems);
         if (cachedReceipt && nextProblems.some(problem => problem.id === cachedReceipt!.problem.id)) {
-          window.sessionStorage.removeItem("solvex:last-problem-receipt");
-          setSubmissionReceipt(null);
+          setSubmissionReceipt(cachedReceipt);
         } else {
           setSubmissionReceipt(cachedReceipt);
         }
@@ -195,51 +228,43 @@ export function SolvexProblemIntake({ draftDescription = "" }: { draftDescriptio
       return;
     }
     setBusy(true);
+    setSupportingFiles(current => current.map(item => ({ ...item, uploadStatus: "Uploading" })));
     setError("");
     setNotice("");
     try {
-      const encodedAttachments = await Promise.all(attachments.map(async ({ file }) => {
-        const bytes = new Uint8Array(await file.arrayBuffer());
-        let binary = "";
-        for (let offset = 0; offset < bytes.length; offset += 0x8000) {
-          binary += String.fromCharCode(...bytes.subarray(offset, Math.min(offset + 0x8000, bytes.length)));
-        }
-        const contentBase64 = btoa(binary);
-        const digestBytes = await crypto.subtle.digest("SHA-256", bytes);
-        const sha256 = Array.from(new Uint8Array(digestBytes), value => value.toString(16).padStart(2, "0")).join("");
-        return { fileName: file.name, sizeBytes: file.size, sha256, contentBase64 };
-      }));
+      const body = new FormData();
+      body.append("title", title.trim());
+      body.append("industry", industry.trim());
+      body.append("description", description.trim());
+      body.append("constraints", JSON.stringify(constraints.split("\n").map(value => value.trim()).filter(Boolean)));
+      body.append("expected_outcome", expectedOutcome.trim());
+      supportingFiles.forEach(item => body.append("supporting_documents", item.file, item.file.name));
       const response = await fetch("/api/enterprise/problems", {
         method: "POST",
         credentials: "include",
-        headers: { "content-type": "application/json" },
-        body: JSON.stringify({
-          title: title.trim(),
-          industry: industry.trim(),
-          description: description.trim(),
-          constraints: constraints.split("\n").map(value => value.trim()).filter(Boolean),
-          attachments: encodedAttachments,
-        }),
+        body,
       });
-      const payload = await readJson<{ state?: string; problem?: Problem; message?: string }>(response);
+      const payload = await readJson<{ state?: string; problem?: Problem; message?: string; supporting_documents?: SupportingDocumentReceipt[] }>(response);
       if (!response.ok || !["PERSISTED_PENDING_REVIEW", "PERSISTED_CUSTOMER_TRIAL_AVAILABLE"].includes(payload.state ?? "") || !payload.problem?.id || !session.tenant?.tenant_id) {
         throw new Error(payload.message || payload.state || `Problem submission was not confirmed (HTTP ${response.status}).`);
       }
-      const receipt: SubmissionReceipt = { tenant_id: session.tenant.tenant_id, problem: payload.problem };
+      const receipt: SubmissionReceipt = {
+        tenant_id: session.tenant.tenant_id,
+        problem: payload.problem,
+        supporting_documents: payload.supporting_documents ?? [],
+      };
       window.sessionStorage.setItem("solvex:last-problem-receipt", JSON.stringify(receipt));
       setSubmissionReceipt(receipt);
-      setNotice(
-        `Persisted under the verified tenant. Problem ID: ${payload.problem?.id ?? "confirmed"}. ${payload.problem.attachments_count ?? 0} supporting file(s) stored with this problem. Start the customer-controlled solution and bounded test below.`,
-      );
+      setNotice(`Persisted under the verified tenant. Problem ID: ${payload.problem.id}. Upload is confirmed; extraction results are shown in the receipt below. Document inclusion in a solution job remains NOT_STARTED.`);
       setTitle("");
       setIndustry("");
       setDescription("");
       setConstraints("");
-      setAttachments([]);
-      const inputElement = document.getElementById("solvex-intake-files") as HTMLInputElement | null;
-      if (inputElement) inputElement.value = "";
+      setExpectedOutcome("");
+      setSupportingFiles([]);
       await load();
     } catch (cause) {
+      setSupportingFiles(current => current.map(item => ({ ...item, uploadStatus: "Not confirmed; retained for retry" })));
       setError(cause instanceof Error ? cause.message : "Submission failed.");
     } finally {
       setBusy(false);
@@ -399,38 +424,28 @@ export function SolvexProblemIntake({ draftDescription = "" }: { draftDescriptio
             <label>Constraints <span>(one per line)</span>
               <textarea maxLength={12000} rows={3} value={constraints} onChange={event => setConstraints(event.target.value)} placeholder="Budget, compliance, timing, integrations…" />
             </label>
-            <label>Supporting files <span>(PDF, PNG, JPEG, TXT, JSON · up to 3 files · 512 KiB each · 600 KiB total)</span>
-              <input
-                id="solvex-intake-files"
-                type="file"
-                multiple
-                accept=".pdf,.png,.jpg,.jpeg,.txt,.json,application/pdf,image/png,image/jpeg,text/plain,application/json"
-                disabled={busy}
-                onChange={event => {
-                  const selected = Array.from(event.currentTarget.files ?? []);
-                  const combined = [...attachments, ...selected.map(file => ({ file }))];
-                  const total = combined.reduce((sum, item) => sum + item.file.size, 0);
-                  if (combined.length > 3 || combined.some(item => item.file.size < 1 || item.file.size > 524288) || total > 614400) {
-                    setError("Choose up to 3 files, 512 KiB each, and 600 KiB combined.");
-                    event.currentTarget.value = "";
-                    return;
-                  }
-                  setError("");
-                  setAttachments(combined);
-                }}
-              />
-              {attachments.length > 0 && (
-                <span className="status-text" role="status">
-                  {attachments.map(({ file }) => file.name + " (" + Math.ceil(file.size / 1024) + " KiB)").join(" · ")}
-                  <button className="button button-small" type="button" onClick={() => {
-                    setAttachments([]);
-                    const picker = document.getElementById("solvex-intake-files") as HTMLInputElement | null;
-                    if (picker) picker.value = "";
-                  }}>Remove files</button>
-                </span>
-              )}
-              <span className="status-text">Files are validated by their actual bytes and stored privately with this tenant's problem record. Submission and attachments are persisted together; they do not authorize execution or release.</span>
+            <label>Expected outcome <span>(optional)</span>
+              <textarea maxLength={12000} rows={3} value={expectedOutcome} onChange={event => setExpectedOutcome(event.target.value)} placeholder="What should improve or be delivered if the problem is solved?" />
             </label>
+            <div className="supporting-documents" aria-label="Supporting documents">
+              <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 12 }}>
+                <strong>Supporting documents</strong>
+                <button className="button button-small" type="button" onClick={() => fileInput.current?.click()} disabled={busy || supportingFiles.length >= SUPPORTING_COUNT_LIMIT} aria-label="Add supporting documents">
+                  <Plus size={14} /> Add files
+                </button>
+                <input ref={fileInput} type="file" multiple accept=".pdf,.txt,.json,.png,.jpg,.jpeg,application/pdf,text/plain,application/json,image/png,image/jpeg" style={{ display: "none" }} onChange={event => addSupportingFiles(event.target.files)} />
+              </div>
+              <p className="status-text">PDF, PNG, JPG/JPEG, TXT, JSON · up to 3 files, 512 KiB each, 600 KiB total. Files are sent with this problem submission; extraction is reported only by the server.</p>
+              {supportingFiles.map(item => (
+                <div key={item.id} className="terminal-problem-row" style={{ alignItems: "center" }}>
+                  <div style={{ minWidth: 0 }}>
+                    <strong style={{ overflowWrap: "anywhere" }}>{item.file.name}</strong>
+                    <small>{item.file.name.split(".").pop()?.toUpperCase()} · {formatFileSize(item.file.size)} · Upload: {item.uploadStatus} · Extraction: {item.extractionStatus}</small>
+                  </div>
+                  <button className="button button-small" type="button" onClick={() => setSupportingFiles(current => current.filter(file => file.id !== item.id))} disabled={busy} aria-label={`Remove ${item.file.name}`}><X size={14} /> Remove</button>
+                </div>
+              ))}
+            </div>
             <button className="button button-primary" type="submit" disabled={busy || engineBusy || loading || !ready || !title.trim() || !industry.trim() || description.trim().length < 20}>
               {busy ? "Persisting securely…" : "Submit problem for human review"} <ArrowUpRight size={14} />
             </button>
@@ -447,7 +462,7 @@ export function SolvexProblemIntake({ draftDescription = "" }: { draftDescriptio
           </p>
         )}
 
-        {submissionReceipt && !problems.some(problem => problem.id === submissionReceipt.problem.id) && (
+        {submissionReceipt && (
           <div className="terminal-problem-history" role="status">
             <div className="panel-title">SAVED SUBMISSION RECEIPT <span>{submissionReceipt.problem.status}</span></div>
             <div className="terminal-problem-row">
@@ -458,6 +473,15 @@ export function SolvexProblemIntake({ draftDescription = "" }: { draftDescriptio
               </div>
               <span>{submissionReceipt.problem.status}</span>
             </div>
+            {(submissionReceipt.supporting_documents ?? []).map(document => (
+              <div className="terminal-problem-row" key={document.id}>
+                <div>
+                  <strong style={{ overflowWrap: "anywhere" }}>{document.filename}</strong>
+                  <small>{document.mime_type} · {formatFileSize(document.size_bytes)} · Upload: CONFIRMED · Extraction: {document.extraction_status}</small>
+                  <small>SHA-256: {document.original_sha256} · Job inclusion: {document.inclusion} · Independent verification: {document.independent_verification}</small>
+                </div>
+              </div>
+            ))}
             <p className="status-text status-blocked" style={{ marginTop: 10 }}>The submission endpoint confirmed this record, but the tenant-scoped history request did not return it. The receipt is shown only for the same verified tenant. Refresh or sign in to the business tenant used for submission; SOLVEX will not bypass tenant isolation.</p>
           </div>
         )}
@@ -478,7 +502,7 @@ export function SolvexProblemIntake({ draftDescription = "" }: { draftDescriptio
                     <strong>{problem.title}</strong>
                     <small>{problem.id}</small>
                     <small>
-                      Intake {label} · {problem.attachments_count ?? 0} attachment(s)
+                      Intake {label}
                       {problem.solution_job_id
                         ? ` · job ${job?.job?.status ?? problem.solution_job_status ?? job?.state ?? "UNVERIFIED"}`
                         : " · solution NOT_STARTED"}

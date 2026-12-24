@@ -47,6 +47,9 @@ export default async function enterprisePath(req: GatewayRequest, res: GatewayRe
     res.setHeader("x-solvex-gateway", "enterprise-inline");
     const path = resolveApiPath(req.url, req.query?.path);
     if (!path?.startsWith("/api/enterprise/")) return send(res, 404, { state: "API_ROUTE_NOT_FOUND" });
+    if (/^multipart\/form-data\b/i.test(first(req.headers["content-type"]))) {
+      return send(res, 415, { state: "MULTIPART_UNSUPPORTED_ON_VERCEL", message: "Supporting-document submissions require the streaming Render enterprise gateway." });
+    }
     const host = first(req.headers.host).toLowerCase();
     if (!PUBLIC_HOSTS.has(host)) return send(res, 400, { state: "UNTRUSTED_PUBLIC_HOST" });
     const incoming = new URL(req.url ?? "/", "https://uarefake.space");
