@@ -17,8 +17,8 @@ The single customer-facing terminal for the SOLVEX Infinite Space Solution Engin
 - **Identity and tenant authority:** Kinetic owns OIDC, verified membership, and session cookies.
 - **Persistence and engine execution:** Kinetic uses the enterprise Neon database and dispatches tenant-scoped jobs to the configured worker.
 - **Domain boundary:** `.space` is the customer entry point. The terminal does not require a separate local MySQL database for customer intake or proof workflow.
-- **Daisy assistant:** the terminal exposes a same-origin `/api/daisy/chat` route. The server validates the customer's SOLVEX session, forwards only the signed tenant token to the pinned Daisy Render service, and never accepts a browser-supplied tenant ID. Daisy receives the canonical instruction and bounded conversation history. The current chat endpoint does not assert or expose live Tether Bubble topology.
-- **Daisy boundary:** chat is explanatory and cannot execute nodes, create JIT software, verify a solution, or authorize release. Explicit problem execution remains in the authenticated Kinetic / enterprise lifecycle.
+- **Daisy OS integration:** the terminal exposes same-origin `/api/daisy/os/status` and `/api/daisy/os/ask` routes. Each route validates the canonical SOLVEX tenant session; the tenant ID is derived server-side and never accepted from the browser. Daisy OS creates a request-scoped agent whose persistent-memory reader is bound to that tenant partition. The browser receives the answer and memory status/count only, never retrieved memory contents or filesystem details. Retrieved memory remains untrusted context, not evidence or proof.
+- **Daisy boundary:** Daisy OS guidance and memory recall cannot execute nodes, create JIT software, verify a solution, or authorize release. Customer software execution remains in the authenticated Kinetic / MMTI customer-execution lifecycle. The OS status endpoint reports admission-coordinator telemetry, not live worker health.
 
 ## Development
 
@@ -35,6 +35,9 @@ The terminal service requires these server-side variables:
 
 - `DAISY_RENDER_BASE_URL`: the HTTPS origin of the Daisy Render service.
 - `DAISY_RENDER_ALLOWED_HOST`: the exact hostname pinned to that origin.
-- `DAISY_PROXY_SHARED_SECRET`: a shared secret of at least 32 characters, also configured on the Daisy Render service as `DAISY_PROXY_SHARED_SECRET`.
+- `DAISY_PROXY_SHARED_SECRET`: a shared secret of at least 32 characters, also configured on the Daisy OS service as `DAISY_PROXY_SHARED_SECRET`.
 
 The Daisy service also requires its existing `DATABASE_URL` for signed tenant-token verification. Keep all secret values in Render's environment settings; never commit them or expose them to the browser.
+
+
+The Daisy OS service must expose the internal `/api/daisy-internal/os/status` and `/api/daisy-internal/os/ask` routes. Customer Learning Bubble writes remain disabled unless the Daisy OS service has a durable tenant-partitioned storage volume and `DAISY_CUSTOMER_MEMORY_PERSISTENCE_ATTESTED=true`; never set that flag on ephemeral storage. Daisy system memory and customer memory remain separate partitions.
