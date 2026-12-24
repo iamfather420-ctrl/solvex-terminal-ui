@@ -107,6 +107,90 @@ router.post("/problems/submit", async (req, res) => {
   }
 });
 
+
+router.get("/os/status", async (req, res) => {
+  let user: Awaited<ReturnType<typeof authenticateSolvexRequest>>;
+  try { user = await authenticateSolvexRequest(req); }
+  catch { return blocked(res, 503, "TENANT_SESSION_VALIDATION_UNAVAILABLE", "The SOLVEX tenant session could not be validated."); }
+  if (!user) return blocked(res, 401, "AUTHENTICATED_TENANT_REQUIRED", "Sign in with a verified SOLVEX tenant account to view Daisy OS status.");
+
+  const proxySecret = process.env.DAISY_PROXY_SHARED_SECRET?.trim();
+  if (!proxySecret || proxySecret.length < 32) return blocked(res, 503, "DAISY_PROXY_SECRET_MISSING", "The first-party Daisy OS connection is not configured.");
+  const target = resolveDaisyInternalTarget(process.env, "/api/daisy-internal/os/status");
+  if (!target) return blocked(res, 503, "DAISY_RENDER_ENDPOINT_NOT_CONFIGURED", "The pinned Daisy OS endpoint is not configured.");
+
+  try {
+    const upstream = await fetch(target, {
+      method: "GET",
+      headers: { Accept: "application/json", "x-daisy-proxy-key": proxySecret },
+      redirect: "error", cache: "no-store", signal: AbortSignal.timeout(12_000),
+    });
+    const raw = await upstream.text();
+    if (raw.length > 64_000) return blocked(res, 502, "DAISY_OS_RESPONSE_TOO_LARGE", "Daisy OS returned an oversized status response.");
+    let payload: unknown;
+    try { payload = JSON.parse(raw); } catch { return blocked(res, 502, "DAISY_OS_INVALID_RESPONSE", "Daisy OS returned an invalid status response."); }
+    if (!payload || typeof payload !== "object" || Array.isArray(payload)) return blocked(res, 502, "DAISY_OS_INVALID_RESPONSE", "Daisy OS returned an invalid status response.");
+    const result = payload as Record<string, unknown>;
+    if (!upstream.ok || result.success !== true || result.status !== "OK" || !result.data || typeof result.data !== "object") {
+      return blocked(res, 502, "DAISY_OS_STATUS_UNAVAILABLE", "Daisy OS status could not be verified.");
+    }
+    res.setHeader("Cache-Control", "no-store");
+    return res.status(200).json({ success: true, status: "OK", data: result.data });
+  } catch {
+    return blocked(res, 502, "DAISY_OS_UNREACHABLE", "The first-party Daisy OS service did not respond.");
+  }
+});
+
+router.post("/os/ask", async (req, res) => {
+  let user: Awaited<ReturnType<typeof authenticateSolvexRequest>>;
+  try { user = await authenticateSolvexRequest(req); }
+  catch { return blocked(res, 503, "TENANT_SESSION_VALIDATION_UNAVAILABLE", "The SOLVEX tenant session could not be validated."); }
+  if (!user) return blocked(res, 401, "AUTHENTICATED_TENANT_REQUIRED", "Sign in with a verified SOLVEX tenant account to use Daisy OS.");
+  const tenantId = String(user.tenantId ?? "");
+  if (!/^[A-Za-z0-9][A-Za-z0-9:_-]{0,127}$/.test(tenantId)) return blocked(res, 503, "TENANT_SCOPE_UNAVAILABLE", "The verified tenant scope is unavailable.");
+
+  const parsed = z.object({ prompt: z.string().trim().min(1).max(4000) }).strict().safeParse(req.body);
+  if (!parsed.success) return blocked(res, 400, "INVALID_DAISY_OS_REQUEST", "The Daisy OS request is invalid or too large.");
+  const proxySecret = process.env.DAISY_PROXY_SHARED_SECRET?.trim();
+  if (!proxySecret || proxySecret.length < 32) return blocked(res, 503, "DAISY_PROXY_SECRET_MISSING", "The first-party Daisy OS connection is not configured.");
+  const target = resolveDaisyInternalTarget(process.env, "/api/daisy-internal/os/ask");
+  if (!target) return blocked(res, 503, "DAISY_RENDER_ENDPOINT_NOT_CONFIGURED", "The pinned Daisy OS endpoint is not configured.");
+
+  try {
+    const upstream = await fetch(target, {
+      method: "POST",
+      headers: {
+        Accept: "application/json", "Content-Type": "application/json",
+        "x-daisy-proxy-key": proxySecret, "x-daisy-tenant-id": tenantId,
+      },
+      body: JSON.stringify(parsed.data), redirect: "error", cache: "no-store",
+      signal: AbortSignal.timeout(70_000),
+    });
+    const raw = await upstream.text();
+    if (raw.length > 128_000) return blocked(res, 502, "DAISY_OS_RESPONSE_TOO_LARGE", "Daisy OS returned an oversized response.");
+    let payload: unknown;
+    try { payload = JSON.parse(raw); } catch { return blocked(res, 502, "DAISY_OS_INVALID_RESPONSE", "Daisy OS returned an invalid response."); }
+    if (!payload || typeof payload !== "object" || Array.isArray(payload)) return blocked(res, 502, "DAISY_OS_INVALID_RESPONSE", "Daisy OS returned an invalid response.");
+    const result = payload as Record<string, unknown>;
+    if (!upstream.ok || result.success !== true || result.status !== "OK" || typeof result.text !== "string" || !result.text.trim()) {
+      return blocked(res, 503, "DAISY_OS_NOT_READY", "Daisy OS could not produce a local response.");
+    }
+    const recall = result.memory_recall && typeof result.memory_recall === "object"
+      ? result.memory_recall as Record<string, unknown> : {};
+    const capture = result.learning_bubble_capture && typeof result.learning_bubble_capture === "object"
+      ? result.learning_bubble_capture as Record<string, unknown> : {};
+    res.setHeader("Cache-Control", "no-store");
+    return res.status(200).json({
+      success: true, status: "OK", text: result.text,
+      evidence_label: "UNVERIFIED", tool_execution: "NOT_PERFORMED",
+      memory: { status: typeof recall.status === "string" ? recall.status : "UNKNOWN", count: Number.isInteger(recall.count) ? recall.count : 0 },
+      learning: { status: typeof capture.status === "string" ? capture.status : "UNKNOWN", trainingEligibility: "INELIGIBLE" },
+    });
+  } catch {
+    return blocked(res, 502, "DAISY_OS_UNREACHABLE", "The first-party Daisy OS service did not complete the request.");
+  }
+});
+
 router.post("/chat", async (req, res) => {
   let user: Awaited<ReturnType<typeof authenticateSolvexRequest>>;
   try {
