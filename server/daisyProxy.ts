@@ -114,6 +114,8 @@ router.get("/os/status", async (req, res) => {
   catch { return blocked(res, 503, "TENANT_SESSION_VALIDATION_UNAVAILABLE", "The SOLVEX tenant session could not be validated."); }
   if (!user) return blocked(res, 401, "AUTHENTICATED_TENANT_REQUIRED", "Sign in with a verified SOLVEX tenant account to view Daisy OS status.");
 
+  const signedToken = (req as SignedTenantRequest).solvexSignedTenantToken;
+  if (!signedToken || signedToken.length < 32 || signedToken.length > 8_200) return blocked(res, 503, "SIGNED_TENANT_TOKEN_UNAVAILABLE", "The verified tenant session did not provide a usable signed token.");
   const proxySecret = process.env.DAISY_PROXY_SHARED_SECRET?.trim();
   if (!proxySecret || proxySecret.length < 32) return blocked(res, 503, "DAISY_PROXY_SECRET_MISSING", "The first-party Daisy OS connection is not configured.");
   const target = resolveDaisyInternalTarget(process.env, "/api/daisy-internal/os/status");
@@ -122,7 +124,7 @@ router.get("/os/status", async (req, res) => {
   try {
     const upstream = await fetch(target, {
       method: "GET",
-      headers: { Accept: "application/json", "x-daisy-proxy-key": proxySecret },
+      headers: { Accept: "application/json", Authorization: `Bearer ${signedToken}`, "x-daisy-proxy-key": proxySecret },
       redirect: "error", cache: "no-store", signal: AbortSignal.timeout(12_000),
     });
     const raw = await upstream.text();
@@ -148,6 +150,8 @@ router.post("/os/ask", async (req, res) => {
   if (!user) return blocked(res, 401, "AUTHENTICATED_TENANT_REQUIRED", "Sign in with a verified SOLVEX tenant account to use Daisy OS.");
   const tenantId = String(user.tenantId ?? "");
   if (!/^[A-Za-z0-9][A-Za-z0-9:_-]{0,127}$/.test(tenantId)) return blocked(res, 503, "TENANT_SCOPE_UNAVAILABLE", "The verified tenant scope is unavailable.");
+  const signedToken = (req as SignedTenantRequest).solvexSignedTenantToken;
+  if (!signedToken || signedToken.length < 32 || signedToken.length > 8_200) return blocked(res, 503, "SIGNED_TENANT_TOKEN_UNAVAILABLE", "The verified tenant session did not provide a usable signed token.");
 
   const parsed = z.object({ prompt: z.string().trim().min(1).max(4000) }).strict().safeParse(req.body);
   if (!parsed.success) return blocked(res, 400, "INVALID_DAISY_OS_REQUEST", "The Daisy OS request is invalid or too large.");
@@ -161,7 +165,7 @@ router.post("/os/ask", async (req, res) => {
       method: "POST",
       headers: {
         Accept: "application/json", "Content-Type": "application/json",
-        "x-daisy-proxy-key": proxySecret, "x-daisy-tenant-id": tenantId,
+        Authorization: `Bearer ${signedToken}`, "x-daisy-proxy-key": proxySecret,
       },
       body: JSON.stringify(parsed.data), redirect: "error", cache: "no-store",
       signal: AbortSignal.timeout(70_000),
