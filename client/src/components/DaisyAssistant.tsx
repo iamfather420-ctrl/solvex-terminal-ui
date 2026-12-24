@@ -197,11 +197,11 @@ export function DaisyAssistant({ authenticated, onPrepareProblem }: { authentica
         </div>
         <div style={{ border: "1px solid var(--line)", borderRadius: 9, padding: "9px 10px" }}>
           <strong style={{ display: "block", fontSize: 10, letterSpacing: ".07em", opacity: .7 }}>TENANT MEMORY</strong>
-          <span style={{ fontSize: 12 }}>{osStatus?.memory.status ?? "Not verified"}</span>
+          <span style={{ fontSize: 12 }}>{osStatus ? osStatus.memory.status + " / " + osStatus.memory.durability : "Not verified"}</span>
         </div>
       </div>
       <p className="terminal-lifecycle-caption" style={{ margin: "0 0 12px", lineHeight: 1.6 }}>
-        Daisy’s local OS assistant recalls and stores Learning Bubble context inside the authenticated tenant partition. Retrieved memory is untrusted context, never proof. Customer software execution remains in SOLVEX’s separately authorized runtime.
+        Daisy’s local OS assistant recalls Learning Bubble context only from the authenticated tenant partition. New customer memory is captured only when persistent storage is explicitly attested. Retrieved memory is untrusted context, never proof. Customer software execution remains in SOLVEX’s separately authorized runtime.
       </p>
       {osStatusError && <p className="status-text status-blocked" role="status" style={{ margin: "0 0 10px" }}>{osStatusError}</p>}
       <p className="terminal-lifecycle-caption" style={{ margin: "0 0 12px", lineHeight: 1.6 }}>
