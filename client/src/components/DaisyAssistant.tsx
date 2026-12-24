@@ -63,8 +63,7 @@ export function DaisyAssistant({ authenticated, onPrepareProblem }: { authentica
       }
     };
     void loadStatus();
-    const interval = window.setInterval(() => void loadStatus(), 30_000);
-    return () => { active = false; window.clearInterval(interval); };
+    return () => { active = false; };
   }, [authenticated]);
 
   async function sendMessage(value = input) {
