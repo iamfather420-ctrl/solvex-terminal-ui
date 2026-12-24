@@ -22,6 +22,17 @@ describe("Daisy terminal proxy target", () => {
     }, "https://attacker.example/submit")).toBeNull();
   });
 
+  it("pins the Daisy OS status and tenant-scoped ask endpoints", () => {
+    const env = {
+      DAISY_RENDER_BASE_URL: "https://daisy-haminja-staging.onrender.com/",
+      DAISY_RENDER_ALLOWED_HOST: "daisy-haminja-staging.onrender.com",
+    };
+    expect(resolveDaisyInternalTarget(env, "/api/daisy-internal/os/status")?.toString())
+      .toBe("https://daisy-haminja-staging.onrender.com/api/daisy-internal/os/status");
+    expect(resolveDaisyInternalTarget(env, "/api/daisy-internal/os/ask")?.toString())
+      .toBe("https://daisy-haminja-staging.onrender.com/api/daisy-internal/os/ask");
+  });
+
   it("fails closed for missing, mismatched, credentialed, or non-HTTPS targets", () => {
     expect(resolveDaisyInternalTarget({})).toBeNull();
     expect(resolveDaisyInternalTarget({

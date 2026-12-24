@@ -1,7 +1,15 @@
-import { useRef, useState, type PointerEvent } from "react";
+import { useEffect, useRef, useState, type PointerEvent } from "react";
 import { Loader2, MessageCircle, Mic, Send } from "lucide-react";
 
 type DaisyMessage = { role: "user" | "assistant"; content: string };
+type DaisyOsStatus = {
+  osName: string;
+  packageMode: string;
+  activation: string;
+  mmti: { mode: string; status: string; dockerAuthority: string; tracks: Array<{ track: string; queued: number; running: number }> };
+  memory: { configured: boolean; status: string; durability: string };
+  inference: { ready: boolean };
+};
 type SpeechResultLike = { 0?: { transcript?: string } };
 type SpeechEventLike = { results: ArrayLike<SpeechResultLike> };
 type SpeechRecognitionLike = {
@@ -22,28 +30,57 @@ export function DaisyAssistant({ authenticated, onPrepareProblem }: { authentica
   const [sending, setSending] = useState(false);
   const [listening, setListening] = useState(false);
   const [error, setError] = useState("");
-  const [topologyStatus, setTopologyStatus] = useState("Daisy chat is explanatory only; node execution, verification, and release remain separate.");
+  const [osStatus, setOsStatus] = useState<DaisyOsStatus | null>(null);
+  const [osStatusError, setOsStatusError] = useState("");
+  const [topologyStatus, setTopologyStatus] = useState("Daisy OS guidance is tenant-scoped and unverified; customer software execution remains in SOLVEX.");
   const recognitionRef = useRef<SpeechRecognitionLike | null>(null);
   const pendingTranscriptRef = useRef("");
   const releaseRequestedRef = useRef(false);
   const recognitionEndedRef = useRef(false);
 
+  useEffect(() => {
+    if (!authenticated) {
+      setOsStatus(null);
+      setOsStatusError("");
+      return;
+    }
+    let active = true;
+    const loadStatus = async () => {
+      try {
+        const response = await fetch("/api/daisy/os/status", {
+          credentials: "include", cache: "no-store", headers: { Accept: "application/json" },
+        });
+        const payload = await response.json() as { success?: boolean; status?: string; data?: DaisyOsStatus; message?: string; code?: string };
+        if (!response.ok || payload.success !== true || payload.status !== "OK" || !payload.data) {
+          throw new Error(payload.message || payload.code || ("Daisy OS status unavailable (HTTP " + response.status + ")."));
+        }
+        if (active) { setOsStatus(payload.data); setOsStatusError(""); }
+      } catch (cause) {
+        if (active) {
+          setOsStatus(null);
+          setOsStatusError(cause instanceof Error ? cause.message : "Daisy OS status could not be checked.");
+        }
+      }
+    };
+    void loadStatus();
+    return () => { active = false; };
+  }, [authenticated]);
+
   async function sendMessage(value = input) {
     const prompt = value.trim();
     if (!prompt || sending || !authenticated) return;
-    const history = messages.slice(-20);
     const userMessage: DaisyMessage = { role: "user", content: prompt };
     setMessages((current) => [...current, userMessage].slice(-40));
     setInput("");
     setSending(true);
     setError("");
     try {
-      const response = await fetch("/api/daisy/chat", {
+      const response = await fetch("/api/daisy/os/ask", {
         method: "POST",
         credentials: "include",
         headers: { "Content-Type": "application/json", Accept: "application/json" },
         cache: "no-store",
-        body: JSON.stringify({ prompt, history }),
+        body: JSON.stringify({ prompt }),
       });
       const payload = await response.json() as {
         success?: boolean;
@@ -51,14 +88,14 @@ export function DaisyAssistant({ authenticated, onPrepareProblem }: { authentica
         text?: string;
         code?: string;
         message?: string;
-
+        memory?: { status?: string; count?: number };
       };
       if (!response.ok || payload.success !== true || payload.status !== "OK" || typeof payload.text !== "string" || !payload.text.trim()) {
         throw new Error(payload.message || payload.code || `Daisy request failed (HTTP ${response.status}).`);
       }
       const assistantMessage: DaisyMessage = { role: "assistant", content: payload.text! };
       setMessages((current) => [...current, assistantMessage].slice(-40));
-      setTopologyStatus("Daisy replied. This chat does not execute nodes, create JIT software, verify solutions, or authorize release.");
+      setTopologyStatus("Daisy OS replied using tenant-scoped memory (" + (payload.memory?.status ?? "UNKNOWN") + ", " + (payload.memory?.count ?? 0) + " recalled items). The answer is unverified guidance; it does not execute customer software or authorize release.");
     } catch (cause) {
       setError(cause instanceof Error ? cause.message : "Daisy could not complete the request.");
     } finally {
@@ -145,9 +182,27 @@ export function DaisyAssistant({ authenticated, onPrepareProblem }: { authentica
     <section aria-label="Daisy SOLVEX assistant" style={{ borderTop: "1px solid var(--line)", padding: "16px", minWidth: 0 }}>
       <div className="panel-title" style={{ marginBottom: 6 }}>
         <MessageCircle size={16} />
-        <span>DAISY · SOLVEX GUIDE</span>
-        <span className="terminal-lifecycle-caption" style={{ marginLeft: "auto" }}>CHAT ONLY · EXECUTION SEPARATE</span>
+        <span>DAISY · SOLVEX OS</span>
+        <span className="terminal-lifecycle-caption" style={{ marginLeft: "auto" }}>TENANT-SCOPED MEMORY · SOLVEX EXECUTION</span>
       </div>
+      <div style={{ display: "grid", gap: 6, gridTemplateColumns: "repeat(auto-fit, minmax(150px, 1fr))", margin: "10px 0 12px" }}>
+        <div style={{ border: "1px solid var(--line)", borderRadius: 9, padding: "9px 10px" }}>
+          <strong style={{ display: "block", fontSize: 10, letterSpacing: ".07em", opacity: .7 }}>DAISY OS</strong>
+          <span style={{ fontSize: 12 }}>{osStatus ? "Connected" : authenticated ? "Checking / unavailable" : "Sign-in required"}</span>
+        </div>
+        <div style={{ border: "1px solid var(--line)", borderRadius: 9, padding: "9px 10px" }}>
+          <strong style={{ display: "block", fontSize: 10, letterSpacing: ".07em", opacity: .7 }}>MMTI COORDINATOR</strong>
+          <span style={{ fontSize: 12 }}>{osStatus?.mmti.status ?? "Not verified"}</span>
+        </div>
+        <div style={{ border: "1px solid var(--line)", borderRadius: 9, padding: "9px 10px" }}>
+          <strong style={{ display: "block", fontSize: 10, letterSpacing: ".07em", opacity: .7 }}>TENANT MEMORY</strong>
+          <span style={{ fontSize: 12 }}>{osStatus ? osStatus.memory.status + " / " + osStatus.memory.durability : "Not verified"}</span>
+        </div>
+      </div>
+      <p className="terminal-lifecycle-caption" style={{ margin: "0 0 12px", lineHeight: 1.6 }}>
+        Daisy’s local OS assistant recalls Learning Bubble context only from the authenticated tenant partition. New customer memory is captured only when persistent storage is explicitly attested. Retrieved memory is untrusted context, never proof. Customer software execution remains in SOLVEX’s separately authorized runtime.
+      </p>
+      {osStatusError && <p className="status-text status-blocked" role="status" style={{ margin: "0 0 10px" }}>{osStatusError}</p>}
       <p className="terminal-lifecycle-caption" style={{ margin: "0 0 12px", lineHeight: 1.6 }}>
         Ask Daisy about SOLVEX concepts or how to use the terminal. She cannot see live job receipts or account data. Hold the microphone while you speak. Nothing here uses a substitute computer voice.
       </p>
