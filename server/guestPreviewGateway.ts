@@ -1,6 +1,6 @@
 /** Allow only the public guest session, problem, trial, and proof routes through the gateway. */
 export function isGuestPreviewGatewayPath(suffix: string): boolean {
-  return /^\/(?:identity|sessions(?:\/[0-9a-f-]{36}\/runs)?|workspace-sessions|workspace-sessions\/[0-9a-f-]{36}\/catalog|workspace-sessions\/[0-9a-f-]{36}\/problems(?:\/[0-9a-f-]{36}(?:\/customer-trial)?)?|workspace-sessions\/[0-9a-f-]{36}\/jobs\/[0-9a-f-]{36}\/(?:guest-test-grants|independent-assessment|customer-evidence))$/i.test(suffix);
+  return /^\/(?:identity|sessions(?:\/[0-9a-f-]{36}\/runs)?|workspace-sessions|workspace-sessions\/[0-9a-f-]{36}\/catalog|workspace-sessions\/[0-9a-f-]{36}\/problems(?:\/[0-9a-f-]{36}(?:\/customer-trial)?)?|workspace-sessions\/[0-9a-f-]{36}\/jobs\/[0-9a-f-]{36}\/(?:guest-test-grants|independent-assessment|customer-evidence|build-software-artifact))$/i.test(suffix);
 }
 
 /** Restrict guest reads to receipt/status/catalog/evidence routes; writes remain POST-only. */
