@@ -31,6 +31,7 @@ type SolutionJob = {
 type CatalogSolution = { productId: string; sku: string; name: string };
 type MarketplaceSession = { sessionId: string; expiresAt: string; maxRuns: number; productId?: string };
 type TestReceipt = { state?: string; passed?: boolean; outcome?: string; artifact_sha256?: string; [key: string]: unknown };
+type AndroidArtifactBuild = { state?: string; artifactId?: string; artifactSha256?: string; sizeBytes?: number; reason?: string; androidBuild?: { packageName?: string; unitTestCount?: number; sourceCommit?: string; signatureVerified?: boolean; unitTestsPassed?: boolean } };
 
 const SESSION_KEY = "solvex:anonymous-workspace-session";
 const GRANT_KEY = "solvex:anonymous-workspace-grant";
@@ -57,6 +58,8 @@ export default function GuestPreview() {
   const [catalogMessage, setCatalogMessage] = useState("");
   const [trialBusy, setTrialBusy] = useState(false);
   const [grantBusy, setGrantBusy] = useState(false);
+  const [artifactBuildBusy, setArtifactBuildBusy] = useState(false);
+  const [artifactBuild, setArtifactBuild] = useState<AndroidArtifactBuild | null>(null);
   const [testInput, setTestInput] = useState("{\n  \"input\": \"CUSTOMER_TEST_VALUE\"\n}");
   const [marketplaceSession, setMarketplaceSession] = useState<MarketplaceSession | null>(null);
   const [running, setRunning] = useState(false);
@@ -177,6 +180,7 @@ export default function GuestPreview() {
     setError("");
     setNotice("");
     setReceipt(null);
+    setArtifactBuild(null);
     setJob(null);
     try {
       const response = await fetch(`/api/guest-preview/workspace-sessions/${session.id}/problems`, {
@@ -236,6 +240,31 @@ export default function GuestPreview() {
     }
   }
 
+  const buildMotorolaAndroidArtifact = async () => {
+    if (!session || !job || artifactBuildBusy) return;
+    setArtifactBuildBusy(true);
+    setArtifactBuild(null);
+    setError("");
+    setNotice("");
+    try {
+      const url = "/api/guest-preview/workspace-sessions/" + session.id + "/jobs/" + job.id + "/build-software-artifact";
+      const response = await fetch(url, {
+        method: "POST",
+        headers: { Authorization: "Bearer " + session.token, Accept: "application/json" },
+        cache: "no-store",
+      });
+      const body = await readJson<AndroidArtifactBuild>(response);
+      setArtifactBuild(body);
+      if (!response.ok) setError(body.reason || body.state || "Android APK build was blocked (HTTP " + response.status + ").");
+      else setNotice(body.state === "SOFTWARE_ARTIFACT_ALREADY_EXISTS"
+        ? "A private Android artifact is already stored for this job."
+        : "Private Android APK candidate stored. Installation and release remain separate.");
+    } catch (cause) {
+      setError(cause instanceof Error ? cause.message : "Android APK build could not be confirmed.");
+    } finally {
+      setArtifactBuildBusy(false);
+    }
+  };
   const createGuestTestGrant = async () => {
     if (!session || !job || grantBusy) return;
     setGrantBusy(true);
@@ -358,6 +387,7 @@ export default function GuestPreview() {
 
   const passedStages = job?.stages?.filter(stage => stage.status === "PASSED").length ?? 0;
   const stageCount = job?.stages?.length ?? 0;
+  const canBuildMotorolaAndroidArtifact = Boolean(session && problem && job && /motorola/i.test(problem.title) && /android/i.test(problem.title) && job.status === "REVIEW_REQUIRED" && stageCount === 21 && passedStages === 21 && job.jitCandidateId);
   const savedGrant = window.sessionStorage.getItem(GRANT_KEY);
 
   return (
@@ -455,6 +485,25 @@ export default function GuestPreview() {
                     </div>
                   </details>
                 )}
+                {canBuildMotorolaAndroidArtifact && (
+                  <div className="mt-4 rounded-lg border border-emerald-900/70 bg-emerald-950/10 p-3">
+                    <p className="text-sm font-medium text-emerald-200">Native Motorola Android build</p>
+                    <p className="mt-1 text-xs leading-5 text-slate-400">Builds the pinned SOLVEX Mobile source against this completed job. It does not rerun the 21 stages, execute the customer app, install it, or authorize release.</p>
+                    <button type="button" onClick={() => void buildMotorolaAndroidArtifact()} disabled={artifactBuildBusy} className="mt-3 w-full rounded-lg bg-emerald-700 px-4 py-3 text-sm font-semibold text-white hover:bg-emerald-600 disabled:cursor-not-allowed disabled:opacity-50">
+                      {artifactBuildBusy ? "Building private Android APK…" : "Build private Android APK"}
+                    </button>
+                    {artifactBuild && (
+                      <div className="mt-3 rounded bg-slate-950 p-3 text-xs text-slate-300">
+                        <p className="font-semibold">{artifactBuild.state || "Build response"}</p>
+                        {artifactBuild.artifactId && <p className="mt-1 break-all">Artifact: {artifactBuild.artifactId}</p>}
+                        {artifactBuild.artifactSha256 && <p className="mt-1 break-all font-mono">SHA-256: {artifactBuild.artifactSha256}</p>}
+                        {artifactBuild.sizeBytes !== undefined && <p className="mt-1">Size: {artifactBuild.sizeBytes.toLocaleString()} bytes</p>}
+                        {artifactBuild.androidBuild && <p className="mt-1">Package: {artifactBuild.androidBuild.packageName || "—"} · Unit tests: {artifactBuild.androidBuild.unitTestCount ?? "—"} · Signature verified: {String(artifactBuild.androidBuild.signatureVerified === true)}</p>}
+                        {artifactBuild.reason && <p className="mt-1 text-amber-200">{artifactBuild.reason}</p>}
+                      </div>
+                    )}
+                  </div>
+                )}
                 {job.status === "REVIEW_REQUIRED" && job.jitCandidateId && (
                   <div className="mt-4 rounded-lg border border-cyan-900 bg-cyan-950/20 p-3">
                     <p className="text-sm font-medium text-cyan-200">JIT candidate ready for customer testing</p>
@@ -482,7 +531,7 @@ export default function GuestPreview() {
               <details className="mt-4 rounded-lg border border-slate-800 bg-slate-950 p-3">
                 <summary className="cursor-pointer text-sm font-medium">Earlier submissions ({history.length - 1})</summary>
                 <div className="mt-3 space-y-2">
-                  {history.slice(1).map(item => <button key={item.id} type="button" onClick={() => { setProblem(item); setJob(null); if (session) void loadProblem(session, item.id); }} className="block w-full rounded-lg bg-slate-900 p-3 text-left hover:bg-slate-800">
+                  {history.slice(1).map(item => <button key={item.id} type="button" onClick={() => { setProblem(item); setJob(null); setArtifactBuild(null); if (session) void loadProblem(session, item.id); }} className="block w-full rounded-lg bg-slate-900 p-3 text-left hover:bg-slate-800">
                     <span className="block text-sm font-medium">{item.title}</span><span className="mt-1 block text-xs text-slate-500">{item.status} · {item.id}</span>
                   </button>)}
                 </div>
