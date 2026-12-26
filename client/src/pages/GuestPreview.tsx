@@ -59,6 +59,7 @@ export default function GuestPreview() {
   const [trialBusy, setTrialBusy] = useState(false);
   const [grantBusy, setGrantBusy] = useState(false);
   const [artifactBuildBusy, setArtifactBuildBusy] = useState(false);
+  const [artifactDownloadBusy, setArtifactDownloadBusy] = useState(false);
   const [artifactBuild, setArtifactBuild] = useState<AndroidArtifactBuild | null>(null);
   const [testInput, setTestInput] = useState("{\n  \"input\": \"CUSTOMER_TEST_VALUE\"\n}");
   const [marketplaceSession, setMarketplaceSession] = useState<MarketplaceSession | null>(null);
@@ -263,6 +264,31 @@ export default function GuestPreview() {
       setError(cause instanceof Error ? cause.message : "Android APK build could not be confirmed.");
     } finally {
       setArtifactBuildBusy(false);
+    }
+  };
+  const downloadMotorolaAndroidArtifact = async () => {
+    if (!session || !job || !artifactBuild?.artifactId || artifactDownloadBusy) return;
+    setArtifactDownloadBusy(true);
+    setError("");
+    try {
+      const url = "/api/guest-preview/workspace-sessions/" + session.id + "/jobs/" + job.id + "/software-artifact";
+      const response = await fetch(url, { headers: { Authorization: "Bearer " + session.token, Accept: "application/vnd.android.package-archive" }, cache: "no-store" });
+      if (!response.ok) throw new Error("Private APK download failed (HTTP " + response.status + ").");
+      const blob = await response.blob();
+      if (blob.size < 1 || blob.size > 40 * 1024 * 1024) throw new Error("APK download size is outside the allowed artifact bounds.");
+      const objectUrl = window.URL.createObjectURL(blob);
+      const link = document.createElement("a");
+      link.href = objectUrl;
+      link.download = "solvex-mobile-motorola.apk";
+      document.body.appendChild(link);
+      link.click();
+      link.remove();
+      window.URL.revokeObjectURL(objectUrl);
+      setNotice("Private Motorola APK downloaded. Device installation and release remain unverified.");
+    } catch (cause) {
+      setError(cause instanceof Error ? cause.message : "Private APK download could not be confirmed.");
+    } finally {
+      setArtifactDownloadBusy(false);
     }
   };
   const createGuestTestGrant = async () => {
@@ -500,6 +526,7 @@ export default function GuestPreview() {
                         {artifactBuild.sizeBytes !== undefined && <p className="mt-1">Size: {artifactBuild.sizeBytes.toLocaleString()} bytes</p>}
                         {artifactBuild.androidBuild && <p className="mt-1">Package: {artifactBuild.androidBuild.packageName || "—"} · Unit tests: {artifactBuild.androidBuild.unitTestCount ?? "—"} · Signature verified: {String(artifactBuild.androidBuild.signatureVerified === true)}</p>}
                         {artifactBuild.reason && <p className="mt-1 text-amber-200">{artifactBuild.reason}</p>}
+                        {artifactBuild.artifactId && <button type="button" onClick={() => void downloadMotorolaAndroidArtifact()} disabled={artifactDownloadBusy} className="mt-3 w-full rounded-lg border border-emerald-700 px-3 py-2 font-semibold text-emerald-200 disabled:opacity-50">{artifactDownloadBusy ? "Downloading APK…" : "Download private APK"}</button>}
                       </div>
                     )}
                   </div>
