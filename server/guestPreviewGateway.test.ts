@@ -20,6 +20,7 @@ describe("guest preview gateway route policy", () => {
     expect(isGuestPreviewGatewayPath("/workspace-sessions/123e4567-e89b-42d3-a456-426614174000/jobs/223e4567-e89b-42d3-a456-426614174000/independent-assessment")).toBe(true);
     expect(isGuestPreviewGatewayPath("/workspace-sessions/123e4567-e89b-42d3-a456-426614174000/jobs/223e4567-e89b-42d3-a456-426614174000/customer-evidence")).toBe(true);
     expect(isGuestPreviewGatewayPath("/workspace-sessions/123e4567-e89b-42d3-a456-426614174000/jobs/223e4567-e89b-42d3-a456-426614174000/build-software-artifact")).toBe(true);
+    expect(isGuestPreviewGatewayPath("/workspace-sessions/123e4567-e89b-42d3-a456-426614174000/jobs/223e4567-e89b-42d3-a456-426614174000/software-artifact")).toBe(true);
   });
   it("allows GET only for guest readback routes and POST for allowlisted writes", () => {
     const session = "/workspace-sessions/123e4567-e89b-42d3-a456-426614174000";
@@ -32,6 +33,8 @@ describe("guest preview gateway route policy", () => {
     expect(isGuestPreviewGatewayMethod("POST", session + "/problems")).toBe(true);
     expect(isGuestPreviewGatewayMethod("POST", session + problem + "/customer-trial")).toBe(true);
     expect(isGuestPreviewGatewayMethod("POST", session + "/jobs/223e4567-e89b-42d3-a456-426614174000/build-software-artifact")).toBe(true);
+    expect(isGuestPreviewGatewayMethod("GET", session + "/jobs/223e4567-e89b-42d3-a456-426614174000/software-artifact")).toBe(true);
+    expect(isGuestPreviewGatewayMethod("POST", session + "/jobs/223e4567-e89b-42d3-a456-426614174000/software-artifact")).toBe(false);
     expect(isGuestPreviewGatewayMethod("PUT", session + "/problems")).toBe(false);
     expect(isGuestPreviewGatewayMethod("DELETE", session + "/problems")).toBe(false);
   });
