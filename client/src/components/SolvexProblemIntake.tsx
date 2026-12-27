@@ -25,6 +25,7 @@ type EvidenceView = { state?: string; required?: string[] };
 type SupportingDocumentReceipt = {
   id: string; filename: string; mime_type: string; size_bytes: number; original_sha256: string;
   extraction_status: string; extracted_sha256: string | null; inclusion: string; independent_verification: string;
+  job_id?: string | null;
 };
 type SubmissionReceipt = { tenant_id: string; problem: Problem; supporting_documents?: SupportingDocumentReceipt[] };
 type SupportingFile = { id: string; file: File; uploadStatus: string; extractionStatus: string };
@@ -160,18 +161,34 @@ export function SolvexProblemIntake({ draftDescription = "" }: { draftDescriptio
         const listBody = await readJson<{ problems?: Problem[] }>(listResponse);
         nextProblems = Array.isArray(listBody.problems) ? listBody.problems : [];
         setProblems(nextProblems);
-        if (cachedReceipt && nextProblems.some(problem => problem.id === cachedReceipt!.problem.id)) {
-          setSubmissionReceipt(cachedReceipt);
-        } else {
-          setSubmissionReceipt(cachedReceipt);
-        }
       } catch (historyError) {
         // History readback is useful but must not override a successful intake
         // database probe or prevent a new durable submission.
         setProblems([]);
-        setSubmissionReceipt(cachedReceipt);
         setError(historyError instanceof Error ? historyError.message : "Tenant problem history could not be read.");
       }
+
+      if (cachedReceipt) {
+        try {
+          const documentsResponse = await fetch(
+            `/api/enterprise/problems/${encodeURIComponent(cachedReceipt.problem.id)}/supporting-documents`,
+            { credentials: "include", cache: "no-store" },
+          );
+          if (documentsResponse.ok) {
+            const documentsBody = await readJson<{ supporting_documents?: SupportingDocumentReceipt[] }>(documentsResponse);
+            cachedReceipt = {
+              ...cachedReceipt,
+              supporting_documents: Array.isArray(documentsBody.supporting_documents)
+                ? documentsBody.supporting_documents
+                : cachedReceipt.supporting_documents ?? [],
+            };
+            window.sessionStorage.setItem("solvex:last-problem-receipt", JSON.stringify(cachedReceipt));
+          }
+        } catch {
+          // Keep the last tenant-bound receipt if status refresh is temporarily unavailable.
+        }
+      }
+      setSubmissionReceipt(cachedReceipt);
 
       const sessionBoundary = await fetch("/api/enterprise/session", { credentials: "include", cache: "no-store" });
       if (sessionBoundary.ok) {
@@ -255,7 +272,7 @@ export function SolvexProblemIntake({ draftDescription = "" }: { draftDescriptio
       };
       window.sessionStorage.setItem("solvex:last-problem-receipt", JSON.stringify(receipt));
       setSubmissionReceipt(receipt);
-      setNotice(`Persisted under the verified tenant. Problem ID: ${payload.problem.id}. Upload is confirmed; extraction results are shown in the receipt below. Document inclusion in a solution job remains NOT_STARTED.`);
+      setNotice(`Persisted under the verified tenant. Problem ID: ${payload.problem.id}. Upload is confirmed; extraction and job-inclusion status are shown in the tenant-scoped receipt and refresh as the solution job progresses. Independent verification is separate.`);
       setTitle("");
       setIndustry("");
       setDescription("");
@@ -482,7 +499,15 @@ export function SolvexProblemIntake({ draftDescription = "" }: { draftDescriptio
                 </div>
               </div>
             ))}
-            <p className="status-text status-blocked" style={{ marginTop: 10 }}>The submission endpoint confirmed this record, but the tenant-scoped history request did not return it. The receipt is shown only for the same verified tenant. Refresh or sign in to the business tenant used for submission; SOLVEX will not bypass tenant isolation.</p>
+            {problems.some(problem => problem.id === submissionReceipt.problem.id) ? (
+              <p className="status-text" style={{ marginTop: 10 }}>
+                This problem is visible in tenant-scoped history. Document inclusion reflects the latest persisted Stage 1 receipt; independent verification remains separate.
+              </p>
+            ) : (
+              <p className="status-text status-blocked" style={{ marginTop: 10 }}>
+                The submission endpoint confirmed this record, but the tenant-scoped history request did not return it. The receipt is shown only for the same verified tenant. Refresh or sign in to the business tenant used for submission; SOLVEX will not bypass tenant isolation.
+              </p>
+            )}
           </div>
         )}
 
