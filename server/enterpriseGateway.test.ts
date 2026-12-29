@@ -29,6 +29,9 @@ describe("terminal enterprise gateway", () => {
       "/api/enterprise/session",
       "/api/enterprise/readyz",
       "/api/enterprise/problems",
+      "/api/enterprise/operators",
+      "/api/enterprise/operators/ios",
+      "/api/enterprise/operators/android",
       "/api/enterprise/solution-jobs/00000000-0000-4000-8000-000000000000",
       "/api/enterprise/solution-jobs/00000000-0000-4000-8000-000000000000/customer-evidence",
       "/api/guest-preview/sessions",
@@ -43,12 +46,19 @@ describe("terminal enterprise gateway", () => {
     expect(kineticUpstreamPath("/api/guest-preview/sessions/00000000-0000-4000-8000-000000000000/runs"))
       .toBe("/kinetic/guest-preview/sessions/00000000-0000-4000-8000-000000000000/runs");
     expect(kineticUpstreamPath("/api/enterprise/problems")).toBe("/api/enterprise/problems");
+    expect(kineticUpstreamPath("/api/enterprise/operators")).toBe("/api/enterprise/operators");
   });
 
   it("rebuilds nested Vercel paths from the catch-all query", () => {
     expect(resolveApiPath("/api/auth/[...path]", "tenant-session", "/api/auth/")).toBe("/api/auth/tenant-session");
     expect(resolveApiPath("/api/enterprise/problems", undefined, "/api/enterprise/")).toBe("/api/enterprise/problems");
+    expect(resolveApiPath("/api/enterprise/operators", undefined, "/api/enterprise/")).toBe("/api/enterprise/operators");
     expect(resolveApiPath("/api/enterprise/[...path]", undefined, "/api/enterprise/")).toBeNull();
+  });
+
+  it("rebuilds nested Vercel paths for operator detail", () => {
+    expect(resolveApiPath("/api/enterprise/[...path]", "operators", "/api/enterprise/")).toBe("/api/enterprise/operators");
+    expect(resolveApiPath("/api/enterprise/[...path]", "operators/ios", "/api/enterprise/")).toBe("/api/enterprise/operators/ios");
   });
 
   it("rewrites a Render redirect to a same-origin path and rejects other destinations", () => {
@@ -78,6 +88,23 @@ describe("terminal enterprise gateway", () => {
     expect(target.pathname).toBe("/kinetic/guest-preview/sessions");
     expect(new Headers(init.headers).get("authorization")).toBe("Bearer guest-token");
     expect(init.body).toBe(JSON.stringify({ grantToken: "opaque-grant" }));
+  });
+
+  it("proxies operator catalog requests to Kinetic /api/enterprise/operators unchanged", async () => {
+    const fetchMock = vi.fn(async () => new Response(JSON.stringify({
+      state: "AUTHORIZATION_REQUIRED",
+    }), { status: 401, headers: { "content-type": "application/json" } }));
+    vi.stubGlobal("fetch", fetchMock);
+    const stub = responseStub();
+    await proxyToKinetic({
+      method: "GET",
+      url: "/api/enterprise/operators",
+      headers: { host: "uarefake.space", accept: "application/json" },
+    }, stub.res, "/api/enterprise/operators");
+    expect(stub.status).toBe(401);
+    expect(stub.body).toContain("AUTHORIZATION_REQUIRED");
+    const [target] = fetchMock.mock.calls[0] as unknown as [URL];
+    expect(target.pathname).toBe("/api/enterprise/operators");
   });
 
   it("does not expose the Render host when the upstream callback redirects", async () => {
