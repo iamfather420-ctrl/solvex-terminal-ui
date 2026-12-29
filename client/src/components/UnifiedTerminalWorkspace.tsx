@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { FileCheck2, Play, ShieldCheck, TerminalSquare, Workflow } from "lucide-react";
+import { Cpu, FileCheck2, Play, ShieldCheck, TerminalSquare, Workflow } from "lucide-react";
 import { SolvexReviewGate } from "@/components/SolvexReviewGate";
 import { SolvexProblemIntake } from "@/components/SolvexProblemIntake";
 import { ProofStatusPanel } from "@/components/ProofStatusPanel";
@@ -7,8 +7,9 @@ import { ProofWorkflowControls } from "@/components/ProofWorkflowControls";
 import { AdminInquiryInbox } from "@/components/AdminInquiryInbox";
 import { OperationalExecutionWorkspace } from "@/components/OperationalExecutionWorkspace";
 import { DaisyAssistant } from "@/components/DaisyAssistant";
+import { UniversalOperatorDashboard } from "@/components/UniversalOperatorDashboard";
 
-type Panel = "operations" | "terminal" | "evidence" | "review";
+type Panel = "operations" | "terminal" | "evidence" | "review" | "operators";
 
 export function UnifiedTerminalWorkspace({
   authenticated,
@@ -24,8 +25,9 @@ export function UnifiedTerminalWorkspace({
     requestedPanel === "operations" ? "operations"
       : requestedPanel === "terminal" ? "terminal"
         : requestedPanel === "evidence" ? "evidence"
-          : requestedPanel === "review" && canReview ? "review"
-            : undefined;
+          : requestedPanel === "operators" ? "operators"
+            : requestedPanel === "review" && canReview ? "review"
+              : undefined;
 
   return (
     <section className="panel" aria-label="Unified SOLVEX customer terminal" style={{ marginTop: 18 }}>
@@ -54,6 +56,16 @@ export function UnifiedTerminalWorkspace({
         <p className="terminal-lifecycle-caption" style={{ margin: "10px 0 12px" }}>
           YOUR WORKFLOW · OPEN A SECTION WHEN YOU NEED IT
         </p>
+
+        <details className="solvex-workspace-detail" open={initiallyOpen === "operators"}>
+          <summary>
+            <span><Cpu size={15} /> Universal operators</span>
+            <small>Shared catalog with unified APK · truthful availability</small>
+          </summary>
+          <div style={{ padding: "12px 0 4px" }}>
+            <UniversalOperatorDashboard authenticated={authenticated} />
+          </div>
+        </details>
 
         <details className="solvex-workspace-detail" open={initiallyOpen === "operations"}>
           <summary>
