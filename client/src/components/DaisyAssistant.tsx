@@ -1,5 +1,12 @@
 import { useEffect, useRef, useState, type PointerEvent } from "react";
 import { Loader2, MessageCircle, Mic, Send } from "lucide-react";
+import { attachAudioAnalyser, IDLE_VOCAL_FEATURES, type DaisyVocalFeatures } from "@/lib/daisyAudioLipSync";
+import {
+  DAISY_SESSION_PATH,
+  DAISY_VOICE_UNAVAILABLE_LABEL,
+  readCanonicalVoiceProfile,
+  resolveCanonicalUtterance,
+} from "@/lib/daisyVoice";
 
 type DaisyMessage = { role: "user" | "assistant"; content: string };
 type DaisyOsStatus = {
@@ -37,6 +44,14 @@ export function DaisyAssistant({ authenticated, onPrepareProblem }: { authentica
   const pendingTranscriptRef = useRef("");
   const releaseRequestedRef = useRef(false);
   const recognitionEndedRef = useRef(false);
+  const audioRef = useRef<HTMLAudioElement | null>(null);
+  const analyserRef = useRef<ReturnType<typeof attachAudioAnalyser>>(null);
+  const animationRef = useRef(0);
+  const revokeAudioRef = useRef<(() => void) | null>(null);
+  const [voiceState, setVoiceState] = useState("Checking canonical voice…");
+  const [voiceUnavailable, setVoiceUnavailable] = useState(false);
+  const [sessionState, setSessionState] = useState("Daisy session not connected");
+  const [vocal, setVocal] = useState<DaisyVocalFeatures>(IDLE_VOCAL_FEATURES);
 
   useEffect(() => {
     if (!authenticated) {
@@ -65,6 +80,99 @@ export function DaisyAssistant({ authenticated, onPrepareProblem }: { authentica
     void loadStatus();
     return () => { active = false; };
   }, [authenticated]);
+
+  useEffect(() => {
+    let active = true;
+    void readCanonicalVoiceProfile().then(result => {
+      if (!active) return;
+      if (result.ok) {
+        setVoiceState("Canonical Supertonic 3 F4");
+        setVoiceUnavailable(false);
+      } else {
+        setVoiceState(DAISY_VOICE_UNAVAILABLE_LABEL);
+        setVoiceUnavailable(true);
+      }
+    });
+    return () => { active = false; };
+  }, []);
+
+  useEffect(() => {
+    if (!authenticated) {
+      setSessionState("Sign in to open a Daisy session");
+      return;
+    }
+    const protocol = window.location.protocol === "https:" ? "wss" : "ws";
+    const socket = new WebSocket(`${protocol}://${window.location.host}${DAISY_SESSION_PATH}`);
+    socket.addEventListener("open", () => setSessionState("Daisy session connecting…"));
+    socket.addEventListener("message", (event) => {
+      try {
+        const payload = JSON.parse(String(event.data)) as { type?: string; sessionId?: string };
+        if (payload.type === "session" && payload.sessionId) setSessionState("Daisy session connected");
+      } catch {
+        setSessionState("Daisy session returned an unreadable frame");
+      }
+    });
+    socket.addEventListener("error", () => setSessionState("Daisy session unavailable"));
+    socket.addEventListener("close", () => {
+      setSessionState(current => current === "Daisy session connected" ? "Daisy session closed" : "Daisy session unavailable");
+    });
+    return () => { socket.close(); };
+  }, [authenticated]);
+
+  useEffect(() => () => {
+    if (animationRef.current) cancelAnimationFrame(animationRef.current);
+    analyserRef.current?.disconnect();
+    audioRef.current?.pause();
+    revokeAudioRef.current?.();
+  }, []);
+
+  const stopCanonicalPlayback = () => {
+    if (animationRef.current) cancelAnimationFrame(animationRef.current);
+    animationRef.current = 0;
+    analyserRef.current?.disconnect();
+    analyserRef.current = null;
+    audioRef.current?.pause();
+    audioRef.current = null;
+    revokeAudioRef.current?.();
+    revokeAudioRef.current = null;
+    setVocal(IDLE_VOCAL_FEATURES);
+  };
+
+  const speakCanonical = async (text: string) => {
+    stopCanonicalPlayback();
+    const resolved = await resolveCanonicalUtterance(text);
+    if (resolved.kind !== "canonical-audio") {
+      setVoiceUnavailable(true);
+      setVoiceState(DAISY_VOICE_UNAVAILABLE_LABEL);
+      return;
+    }
+    const audio = new Audio(resolved.audioUrl);
+    audioRef.current = audio;
+    revokeAudioRef.current = resolved.revoke;
+    const analyser = attachAudioAnalyser(audio);
+    analyserRef.current = analyser;
+    const tick = () => {
+      setVocal(analyser?.sample() ?? IDLE_VOCAL_FEATURES);
+      if (!audio.paused && !audio.ended) animationRef.current = requestAnimationFrame(tick);
+    };
+    audio.addEventListener("ended", () => stopCanonicalPlayback());
+    audio.addEventListener("error", () => {
+      setVoiceUnavailable(true);
+      setVoiceState(DAISY_VOICE_UNAVAILABLE_LABEL);
+      stopCanonicalPlayback();
+    });
+    try {
+      await analyser?.resume();
+      await audio.play();
+      setVoiceUnavailable(false);
+      setVoiceState("Canonical Supertonic 3 F4");
+      tick();
+    } catch {
+      setVoiceUnavailable(true);
+      setVoiceState(DAISY_VOICE_UNAVAILABLE_LABEL);
+      stopCanonicalPlayback();
+    }
+  };
 
   async function sendMessage(value = input) {
     const prompt = value.trim();
@@ -96,6 +204,7 @@ export function DaisyAssistant({ authenticated, onPrepareProblem }: { authentica
       const assistantMessage: DaisyMessage = { role: "assistant", content: payload.text! };
       setMessages((current) => [...current, assistantMessage].slice(-40));
       setTopologyStatus("Daisy OS replied using tenant-scoped memory (" + (payload.memory?.status ?? "UNKNOWN") + ", " + (payload.memory?.count ?? 0) + " recalled items). The answer is unverified guidance; it does not execute customer software or authorize release.");
+      void speakCanonical(payload.text!);
     } catch (cause) {
       setError(cause instanceof Error ? cause.message : "Daisy could not complete the request.");
     } finally {
@@ -203,8 +312,15 @@ export function DaisyAssistant({ authenticated, onPrepareProblem }: { authentica
         Daisy’s local OS assistant recalls Learning Bubble context only from the authenticated tenant partition. New customer memory is captured only when persistent storage is explicitly attested. Retrieved memory is untrusted context, never proof. Customer software execution remains in SOLVEX’s separately authorized runtime.
       </p>
       {osStatusError && <p className="status-text status-blocked" role="status" style={{ margin: "0 0 10px" }}>{osStatusError}</p>}
+      <p className={`verification-notice ${voiceUnavailable ? "status-blocked" : "status-configured"}`} role="status" style={{ margin: "0 0 8px" }}>
+        {voiceUnavailable ? DAISY_VOICE_UNAVAILABLE_LABEL : voiceState}
+      </p>
+      <p className="terminal-lifecycle-caption" style={{ margin: "0 0 8px" }}>{sessionState}</p>
+      <div aria-hidden="true" style={{ height: 8, borderRadius: 99, background: "rgba(255,255,255,.06)", margin: "0 0 12px", overflow: "hidden" }}>
+        <div style={{ width: `${Math.round(vocal.jawOpen * 100)}%`, height: "100%", background: "var(--lime)" }} />
+      </div>
       <p className="terminal-lifecycle-caption" style={{ margin: "0 0 12px", lineHeight: 1.6 }}>
-        Ask Daisy about SOLVEX concepts or how to use the terminal. She cannot see live job receipts or account data. Hold the microphone while you speak. Nothing here uses a substitute computer voice.
+        Ask Daisy about SOLVEX concepts or how to use the terminal. She cannot see live job receipts or account data. Hold the microphone while you speak. Replies use only the canonical Supertonic 3 F4 voice. Browser speech synthesis is never used.
       </p>
       <details className="terminal-lifecycle-caption" style={{ margin: "0 0 12px" }}>
         <summary>What this workspace can explain without running the engine</summary>
