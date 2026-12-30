@@ -1,8 +1,10 @@
-import { useEffect, useState } from "react";
+import { lazy, Suspense, useEffect, useState } from "react";
 import { FileCheck2, LockKeyhole, LogOut, UserRound } from "lucide-react";
 import { startLogin } from "@/const";
-import { UnifiedTerminalWorkspace } from "@/components/UnifiedTerminalWorkspace";
+import { LegalFooterLinks } from "@/components/LegalFooterLinks";
 import { signOutNeonAuthSession } from "@/components/useNeonAuthClient";
+
+const UnifiedTerminalWorkspace = lazy(() => import("@/components/UnifiedTerminalWorkspace").then(module => ({ default: module.UnifiedTerminalWorkspace })));
 
 type TenantSession = {
   user?: { email?: string };
@@ -131,10 +133,17 @@ export default function Home() {
 
       <main className="uarefake-main">
         <section className="solvex-banner" aria-label="SOLVEX Infinite Space Solution Engine">
-          <img
-            src="/solvex-banner.png"
-            alt="SOLVEX Infinite Space Solution Engine — The ultimate solution without limits"
-          />
+          <picture>
+            <source srcSet="/solvex-banner-800.webp 800w, /solvex-banner.webp 1600w" sizes="(max-width: 800px) 100vw, 1320px" type="image/webp" />
+            <img
+              src="/solvex-banner.jpg"
+              alt="SOLVEX Infinite Space Solution Engine — The ultimate solution without limits"
+              width={1600}
+              height={800}
+              fetchPriority="high"
+              decoding="async"
+            />
+          </picture>
         </section>
         <section className="uarefake-hero">
           <div className="uarefake-eyebrow"><span /> INFINITE SPACE SOLUTION ENGINE</div>
@@ -151,10 +160,13 @@ export default function Home() {
         </section>
 
                 {sessionError && <p className="status-text status-blocked" role="alert">{sessionError}</p>}
-        <UnifiedTerminalWorkspace authenticated={authenticated} role={session?.tenant?.role} />
+        <Suspense fallback={<p className="status-text status-waiting">Loading the SOLVEX workspace…</p>}>
+          <UnifiedTerminalWorkspace authenticated={authenticated} role={session?.tenant?.role} />
+        </Suspense>
 
                         <footer className="uarefake-footer">
           <span><FileCheck2 size={13} /> SOLVEX · INFINITE SPACE SOLUTION ENGINE</span>
+          <LegalFooterLinks />
           <span>HUMAN ROOT OF TRUST · FAIL-CLOSED BY DEFAULT</span>
         </footer>
       </main>

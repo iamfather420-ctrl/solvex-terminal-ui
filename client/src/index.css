@@ -97,6 +97,9 @@ button:disabled { cursor: not-allowed; opacity: .48; }
 .coming-soon-banner img { display: block; width: 100%; height: auto; }
 .uarefake-footer { display: flex; justify-content: space-between; gap: 12px; padding: 22px 2px 5px; color: #718076; font: 8px "IBM Plex Mono", monospace; letter-spacing: .1em; }
 .uarefake-footer span { display: inline-flex; align-items: center; gap: 7px; }
+.uarefake-legal-links { display: inline-flex; flex-wrap: wrap; gap: 10px; }
+.uarefake-legal-links a { color: #9eb0a4; text-decoration: none; }
+.uarefake-legal-links a:hover { color: #d8f4c2; }
 @media (max-width: 900px) {
   .terminal-status-grid { grid-template-columns: repeat(2, minmax(0,1fr)); }
   .terminal-stage-list { grid-template-columns: 1fr; gap: 0; padding: 8px 12px 14px; }
@@ -193,7 +196,7 @@ button:disabled { cursor: not-allowed; opacity: .48; }
   z-index: 0;
   inset: -9vh -3vw;
   pointer-events: none;
-  background: url("/solvex-background.jpg") center center / cover no-repeat;
+  background: url("/solvex-background.webp") center center / cover no-repeat;
   opacity: .50;
   filter: grayscale(.12) contrast(1.04) brightness(.96);
   transform: translate3d(0, var(--solvex-scroll-y, 0px), 0) scale(1.08);

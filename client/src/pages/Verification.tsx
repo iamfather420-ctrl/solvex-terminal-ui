@@ -4,6 +4,7 @@ import { startLogin } from "@/const";
 import { TerminalVerificationView } from "@/components/TerminalVerificationView";
 import { signOutNeonAuthSession } from "@/components/useNeonAuthClient";
 import { isVerificationJobId, verificationJobFromSearch } from "@/lib/verificationRouting";
+import { LegalFooterLinks } from "@/components/LegalFooterLinks";
 
 type TenantSession = {
   user?: { email?: string };
@@ -119,6 +120,7 @@ export default function Verification({
         />
         <footer className="uarefake-footer">
           <span><FileCheck2 size={13} /> SOLVEX · INFINITE SPACE SOLUTION ENGINE</span>
+          <LegalFooterLinks />
           <span>HUMAN ROOT OF TRUST · FAIL-CLOSED BY DEFAULT</span>
         </footer>
       </main>
