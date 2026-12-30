@@ -342,7 +342,7 @@ async function proxyGuestPreview(req: Request, res: Response) {
     const target = new URL(`/kinetic/guest-preview${suffix}${incoming.search}`, base);
     const upstream = await fetch(target, {
       method, headers, ...(body === undefined ? {} : { body }), redirect: "manual", cache: "no-store",
-      signal: AbortSignal.timeout(70_000),
+      signal: AbortSignal.timeout(suffix.endsWith("/build-software-artifact") ? 1_200_000 : 70_000),
     });
     if (upstream.status >= 300 && upstream.status < 400) {
       return res.status(502).set("Cache-Control", "no-store").json({ state: "UNEXPECTED_GUEST_PREVIEW_REDIRECT" });
