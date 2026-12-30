@@ -351,3 +351,14 @@ button:disabled { cursor: not-allowed; opacity: .48; }
   .solvex-workspace-detail > summary { align-items: flex-start; flex-wrap: wrap; }
   .solvex-workspace-detail > summary small { width: 100%; padding-left: 24px; text-align: left; }
 }
+
+.verification-notice {
+  margin: 0;
+  font-size: 13px;
+  line-height: 1.55;
+  white-space: normal;
+}
+.verification-notice.status-waiting { color: var(--amber); }
+.verification-notice.status-blocked { color: var(--coral); }
+.verification-notice.status-live { color: var(--lime); }
+.verification-notice.status-configured { color: var(--blue); }

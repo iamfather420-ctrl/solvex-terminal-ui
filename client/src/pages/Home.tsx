@@ -94,6 +94,11 @@ export default function Home() {
           >
             Public Storefront
           </a>
+          {authenticated && (
+            <a className="uarefake-header-button hidden sm:inline-flex" href="/verification">
+              Verification
+            </a>
+          )}
           <span className={`uarefake-session ${authenticated ? "is-verified" : "is-observer"}`}>
             <span className="uarefake-session-dot" />
             {sessionLoading ? "CHECKING SESSION" : authenticated ? "TENANT VERIFIED" : "OBSERVER"}
