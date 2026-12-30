@@ -82,7 +82,8 @@ export async function proxyDaisyCanonical(req: Request, res: Response): Promise<
     res.status(upstream.status);
     const immutableAsset = path.includes("/weights/") || path.includes("/runtime/");
     const cacheControl = upstream.headers.get("cache-control");
-    res.setHeader("Cache-Control", immutableAsset || path.endsWith("/client.mjs") ? (cacheControl || "public, max-age=300") : "no-store");
+    const cacheable = upstream.status >= 200 && upstream.status < 300 && (immutableAsset || path.endsWith("/client.mjs"));
+    res.setHeader("Cache-Control", cacheable ? (cacheControl || (immutableAsset ? "public, max-age=31536000, immutable" : "public, max-age=300")) : "no-store");
     for (const name of ["content-type", "content-length", "etag", "last-modified", "x-checksum-sha256"]) {
       const value = upstream.headers.get(name);
       if (value) res.setHeader(name, value);
