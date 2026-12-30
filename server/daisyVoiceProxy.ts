@@ -1,10 +1,21 @@
 import type { Request, Response } from "express";
+import { Readable } from "node:stream";
 
 const KINETIC_HOST = "solvex-kinetic-120-clone.onrender.com";
 const PUBLIC_HOSTS = new Set(["uarefake.space", "www.uarefake.space"]);
 
 function first(value: string | string[] | undefined): string {
   return (Array.isArray(value) ? value[0] : value ?? "").split(",")[0].trim();
+}
+
+function unavailable(res: Response): void {
+  res.status(503).json({
+    ok: false,
+    code: "DAISY_CANONICAL_VOICE_UNAVAILABLE",
+    message: "Canonical Daisy voice is unavailable.",
+    fallbackVoice: null,
+    audioBase64: null,
+  });
 }
 
 export function isDaisyCanonicalPath(path: string): boolean {
@@ -69,32 +80,42 @@ export async function proxyDaisyCanonical(req: Request, res: Response): Promise<
       signal: AbortSignal.timeout(70_000),
     });
     res.status(upstream.status);
-    res.setHeader("Cache-Control", "no-store");
-    const type = upstream.headers.get("content-type");
-    if (type) res.setHeader("content-type", type);
+    const immutableAsset = path.includes("/weights/") || path.includes("/runtime/");
+    const cacheControl = upstream.headers.get("cache-control");
+    const cacheable = upstream.status >= 200 && upstream.status < 300 && (immutableAsset || path.endsWith("/client.mjs"));
+    res.setHeader("Cache-Control", cacheable ? (cacheControl || (immutableAsset ? "public, max-age=31536000, immutable" : "public, max-age=300")) : "no-store");
+    for (const name of ["content-type", "content-length", "etag", "last-modified", "x-checksum-sha256"]) {
+      const value = upstream.headers.get(name);
+      if (value) res.setHeader(name, value);
+    }
     if (method === "HEAD" || upstream.status === 204) {
       res.end();
       return;
     }
-    const buffer = Buffer.from(await upstream.arrayBuffer());
-    if (!buffer.length && upstream.status >= 500) {
-      res.status(503).json({
-        ok: false,
-        code: "DAISY_CANONICAL_VOICE_UNAVAILABLE",
-        message: "Canonical Daisy voice is unavailable.",
-        fallbackVoice: null,
-        audioBase64: null,
-      });
+    if (upstream.status >= 500) {
+      const errorBody = Buffer.from(await upstream.arrayBuffer());
+      if (!errorBody.length) {
+        unavailable(res);
+      } else {
+        res.end(errorBody);
+      }
       return;
     }
-    res.end(buffer);
-  } catch {
-    res.status(503).json({
-      ok: false,
-      code: "DAISY_CANONICAL_VOICE_UNAVAILABLE",
-      message: "Canonical Daisy voice is unavailable.",
-      fallbackVoice: null,
-      audioBase64: null,
+    if (!upstream.body) {
+      res.end();
+      return;
+    }
+    const stream = Readable.fromWeb(upstream.body as import("node:stream/web").ReadableStream<Uint8Array>);
+    stream.on("error", () => {
+      if (!res.headersSent) unavailable(res);
+      else res.destroy();
     });
+    res.on("close", () => {
+      if (!res.writableEnded) stream.destroy();
+    });
+    stream.pipe(res);
+  } catch {
+    if (!res.headersSent) unavailable(res);
+    else res.destroy();
   }
 }
