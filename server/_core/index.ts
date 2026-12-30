@@ -378,6 +378,10 @@ export async function createApp(server: ReturnType<typeof createServer> = create
   app.get("/api/health", (_req, res) => res.json({ status: "ok", service: "shared-workspace", runner: process.env.WORKSPACE_ROOT ? "configured" : "waiting" }));
   app.all("/api/daisy/voice/profile", (req, res) => { void proxyDaisyCanonical(req, res); });
   app.all("/api/daisy/voice/speak", (req, res) => { void proxyDaisyCanonical(req, res); });
+  app.all("/api/daisy/voice/client", (req, res) => { void proxyDaisyCanonical(req, res); });
+  app.all("/api/daisy/voice/client.mjs", (req, res) => { void proxyDaisyCanonical(req, res); });
+  app.all("/api/daisy/voice/weights/:dir/:file", (req, res) => { void proxyDaisyCanonical(req, res); });
+  app.all("/api/daisy/voice/runtime/:file", (req, res) => { void proxyDaisyCanonical(req, res); });
   app.all("/api/daisy/session", (req, res) => { void proxyDaisyCanonical(req, res); });
   app.use("/api/daisy", daisyChatRouter);
   // Browser OIDC endpoints stay same-origin on the Terminal UI host. Kinetic owns the
