@@ -80,4 +80,4 @@ describe("Daisy canonical voice proxy", () => {
     expect(stub.body).toContain("DAISY_CANONICAL_VOICE_UNAVAILABLE");
     expect(stub.body).toContain('"fallbackVoice":null');
   });
-}
+});
