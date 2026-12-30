@@ -20,6 +20,11 @@ describe("Daisy canonical voice proxy", () => {
   it("recognizes the canonical voice and session paths", () => {
     expect(isDaisyCanonicalPath("/api/daisy/voice/profile")).toBe(true);
     expect(isDaisyCanonicalPath("/api/daisy/voice/speak")).toBe(true);
+    expect(isDaisyCanonicalPath("/api/daisy/voice/client")).toBe(true);
+    expect(isDaisyCanonicalPath("/api/daisy/voice/client.mjs")).toBe(true);
+    expect(isDaisyCanonicalPath("/api/daisy/voice/weights/onnx/vocoder.onnx")).toBe(true);
+    expect(isDaisyCanonicalPath("/api/daisy/voice/runtime/ort-wasm-simd-threaded.wasm")).toBe(true);
+    expect(isDaisyCanonicalPath("/api/daisy/voice/weights/../../secrets")).toBe(false);
     expect(isDaisyCanonicalPath("/api/daisy/session")).toBe(true);
     expect(isDaisyCanonicalPath("/api/daisy/os/ask")).toBe(false);
   });
