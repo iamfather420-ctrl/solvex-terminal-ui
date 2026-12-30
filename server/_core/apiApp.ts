@@ -13,6 +13,8 @@ import { registerStorageProxy } from "./storageProxy";
 import { isUsableChatCompletion } from "../openaiResponse";
 import { executeSolvexJitArtifact, inspectSolvexReadiness, retrieveSolvexEvidence, retrieveSolvexJitArtifact, runSolvexVerification } from "../solvexAdapter";
 import daisyChatRouter from "../daisyProxy";
+import { mcpBearerMatches } from "./mcpAuth";
+import { registerSecurityMiddleware } from "./securityHeaders";
 
 async function authenticate(req: Request) {
   const user = await authenticateSolvexRequest(req);
@@ -30,7 +32,7 @@ function jsonRpcError(id: unknown, code: number, message: string) {
 async function mcpHandler(req: Request, res: Response) {
   const expected = process.env.MCP_BEARER_TOKEN?.trim();
   const supplied = req.headers.authorization?.startsWith("Bearer ") ? req.headers.authorization.slice(7) : "";
-  if (!expected || supplied !== expected) return res.status(401).json({ error: "MCP bearer authentication is not configured or is invalid" });
+  if (!mcpBearerMatches(supplied, expected)) return res.status(401).json({ error: "MCP bearer authentication is not configured or is invalid" });
   const body = req.body as { id?: unknown; method?: string; params?: any };
   const id = body.id ?? null;
   try {
@@ -133,6 +135,7 @@ async function agentHandler(req: Request, res: Response) {
 
 export function createApiApp() {
   const app = express();
+  registerSecurityMiddleware(app);
   app.use(express.json({ limit: "50mb" }));
   app.use(express.urlencoded({ limit: "50mb", extended: true }));
   app.get("/api/health", (_req, res) => res.json({ status: "ok", service: "shared-workspace", runner: process.env.WORKSPACE_ROOT ? "configured" : "waiting" }));
