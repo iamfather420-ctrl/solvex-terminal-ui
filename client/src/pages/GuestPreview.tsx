@@ -601,7 +601,7 @@ export default function GuestPreview() {
         {sessionLoading && <p className="mt-5 flex items-center gap-2 text-sm text-slate-400"><LoaderCircle size={16} className="animate-spin" /> Opening your temporary workspace…</p>}
         {error && <p className="mt-5 rounded-lg border border-rose-800 bg-rose-950/40 p-3 text-sm text-rose-200" role="alert">{error}</p>}
         {notice && <p className="mt-5 rounded-lg border border-emerald-800 bg-emerald-950/30 p-3 text-sm text-emerald-200" role="status">{notice}</p>}
-        <footer className="mt-7 flex flex-wrap justify-between gap-2 border-t border-slate-800 pt-4 text-xs text-slate-500"><span>PROVE BEFORE POWER</span><span>CAPABILITY ≠ AUTHORITY ≠ AUTHORIZATION ≠ EXECUTION</span></footer>
+        <footer className="mt-7 flex flex-wrap justify-between gap-2 border-t border-slate-800 pt-4 text-xs text-slate-500"><span>PROVE BEFORE POWER</span><span className="flex flex-wrap gap-3"><a href="https://uarefake.com/terms" target="_blank" rel="noopener noreferrer">Terms</a><a href="https://uarefake.com/privacy" target="_blank" rel="noopener noreferrer">Privacy</a><a href="https://uarefake.com/refund" target="_blank" rel="noopener noreferrer">Refund</a><a href="https://uarefake.com/license" target="_blank" rel="noopener noreferrer">License</a></span><span>CAPABILITY ≠ AUTHORITY ≠ AUTHORIZATION ≠ EXECUTION</span></footer>
       </section>
     </main>
   );

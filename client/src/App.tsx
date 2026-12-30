@@ -1,17 +1,23 @@
+import { lazy, Suspense } from "react";
 import { Toaster } from "@/components/ui/sonner";
 import { TooltipProvider } from "@/components/ui/tooltip";
-import NotFound from "@/pages/NotFound";
 import { Route, Switch } from "wouter";
 import ErrorBoundary from "./components/ErrorBoundary";
 import { ThemeProvider } from "./contexts/ThemeContext";
 import Home from "./pages/Home";
-import GuestPreview from "./pages/GuestPreview";
-import Verification from "./pages/Verification";
-import WorkspaceRoute from "./pages/WorkspaceRoute";
-import { NeonAuthPages } from "./components/NeonAuthPages";
+
+const NotFound = lazy(() => import("@/pages/NotFound"));
+const GuestPreview = lazy(() => import("@/pages/GuestPreview"));
+const Verification = lazy(() => import("@/pages/Verification"));
+const WorkspaceRoute = lazy(() => import("@/pages/WorkspaceRoute"));
+const NeonAuthPages = lazy(() => import("@/components/NeonAuthPages").then(module => ({ default: module.NeonAuthPages })));
 
 function Router() {
-  return <Switch><Route path="/" component={Home} /><Route path="/intake" component={GuestPreview} /><Route path="/workspace" component={WorkspaceRoute} /><Route path="/guest-preview" component={GuestPreview} /><Route path="/verification">{() => <Verification />}</Route><Route path="/verification/:jobId">{params => <Verification requestedJobId={params.jobId} />}</Route><Route path="/auth/sign-in" component={NeonAuthPages} /><Route path="/auth/consent" component={NeonAuthPages} /><Route path="/404" component={NotFound} /><Route component={NotFound} /></Switch>;
+  return (
+    <Suspense fallback={<div className="uarefake-shell" aria-busy="true" />}>
+      <Switch><Route path="/" component={Home} /><Route path="/intake" component={GuestPreview} /><Route path="/workspace" component={WorkspaceRoute} /><Route path="/guest-preview" component={GuestPreview} /><Route path="/verification">{() => <Verification />}</Route><Route path="/verification/:jobId">{params => <Verification requestedJobId={params.jobId} />}</Route><Route path="/auth/sign-in" component={NeonAuthPages} /><Route path="/auth/consent" component={NeonAuthPages} /><Route path="/404" component={NotFound} /><Route component={NotFound} /></Switch>
+    </Suspense>
+  );
 }
 
 export default function App() {
