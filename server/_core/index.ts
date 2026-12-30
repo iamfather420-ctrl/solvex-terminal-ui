@@ -19,6 +19,8 @@ import daisyChatRouter from "../daisyProxy";
 import { boundedMultipartChunks, MultipartRequestError, validateEnterpriseMultipart } from "../enterpriseMultipart";
 import { mcpBearerMatches } from "./mcpAuth";
 import { registerSecurityMiddleware } from "./securityHeaders";
+import { proxyDaisyCanonical } from "../daisyVoiceProxy";
+import { attachDaisySessionProxy } from "../daisySessionProxy";
 
 async function authenticate(req: Request) {
   const user = await authenticateSolvexRequest(req);
@@ -374,6 +376,9 @@ export async function createApp(server: ReturnType<typeof createServer> = create
   app.use(express.json({ limit: "50mb" }));
   app.use(express.urlencoded({ limit: "50mb", extended: true }));
   app.get("/api/health", (_req, res) => res.json({ status: "ok", service: "shared-workspace", runner: process.env.WORKSPACE_ROOT ? "configured" : "waiting" }));
+  app.all("/api/daisy/voice/profile", (req, res) => { void proxyDaisyCanonical(req, res); });
+  app.all("/api/daisy/voice/speak", (req, res) => { void proxyDaisyCanonical(req, res); });
+  app.all("/api/daisy/session", (req, res) => { void proxyDaisyCanonical(req, res); });
   app.use("/api/daisy", daisyChatRouter);
   // Browser OIDC endpoints stay same-origin on the Terminal UI host. Kinetic owns the
   // authorization-code flow, callback validation, cookies, and tenant-session authority.
@@ -419,6 +424,7 @@ export async function createApp(server: ReturnType<typeof createServer> = create
 async function startServer() {
   const server = createServer();
   const app = await createApp(server);
+  attachDaisySessionProxy(server);
   server.on("request", app);
   const port = Number(process.env.PORT || "3000");
   if (!Number.isInteger(port) || port < 1 || port > 65535) throw new Error("Invalid PORT");
