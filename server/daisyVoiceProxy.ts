@@ -8,10 +8,14 @@ function first(value: string | string[] | undefined): string {
 }
 
 export function isDaisyCanonicalPath(path: string): boolean {
-  return path === "/api/daisy/voice/profile"
-    || path === "/api/daisy/voice/speak"
-    || path === "/api/daisy/session"
-    || path.startsWith("/api/daisy/session?");
+  const pathname = path.split("?")[0] ?? path;
+  return pathname === "/api/daisy/voice/profile"
+    || pathname === "/api/daisy/voice/speak"
+    || pathname === "/api/daisy/voice/client"
+    || pathname === "/api/daisy/voice/client.mjs"
+    || /^\/api\/daisy\/voice\/weights\/[A-Za-z0-9._-]+\/[A-Za-z0-9._-]+$/.test(pathname)
+    || /^\/api\/daisy\/voice\/runtime\/[A-Za-z0-9._-]+$/.test(pathname)
+    || pathname === "/api/daisy/session";
 }
 
 export async function proxyDaisyCanonical(req: Request, res: Response): Promise<void> {
@@ -31,6 +35,12 @@ export async function proxyDaisyCanonical(req: Request, res: Response): Promise<
     return;
   }
   if (path.startsWith("/api/daisy/voice/speak") && method !== "POST") {
+    res.status(405).json({ ok: false, code: "METHOD_NOT_ALLOWED", fallbackVoice: null });
+    return;
+  }
+  if ((path.startsWith("/api/daisy/voice/client")
+    || path.startsWith("/api/daisy/voice/weights/")
+    || path.startsWith("/api/daisy/voice/runtime/")) && !["GET", "HEAD"].includes(method)) {
     res.status(405).json({ ok: false, code: "METHOD_NOT_ALLOWED", fallbackVoice: null });
     return;
   }
