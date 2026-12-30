@@ -8,8 +8,10 @@ import { AdminInquiryInbox } from "@/components/AdminInquiryInbox";
 import { OperationalExecutionWorkspace } from "@/components/OperationalExecutionWorkspace";
 import { DaisyAssistant } from "@/components/DaisyAssistant";
 import { UniversalOperatorDashboard } from "@/components/UniversalOperatorDashboard";
+import { TerminalVerificationView } from "@/components/TerminalVerificationView";
+import { verificationJobFromSearch } from "@/lib/verificationRouting";
 
-type Panel = "operations" | "terminal" | "evidence" | "review" | "operators";
+type Panel = "operations" | "terminal" | "evidence" | "review" | "operators" | "verification";
 
 export function UnifiedTerminalWorkspace({
   authenticated,
@@ -27,7 +29,9 @@ export function UnifiedTerminalWorkspace({
         : requestedPanel === "evidence" ? "evidence"
           : requestedPanel === "operators" ? "operators"
             : requestedPanel === "review" && canReview ? "review"
+              : requestedPanel === "verification" ? "verification"
               : undefined;
+  const verificationJob = verificationJobFromSearch(window.location.search);
 
   return (
     <section className="panel" aria-label="Unified SOLVEX customer terminal" style={{ marginTop: 18 }}>
@@ -94,6 +98,20 @@ export function UnifiedTerminalWorkspace({
           </summary>
           <div style={{ padding: "12px 0 4px" }}>
             <ProofStatusPanel />
+          </div>
+        </details>
+
+        <details className="solvex-workspace-detail" open={initiallyOpen === "verification" || verificationJob.present}>
+          <summary>
+            <span><FileCheck2 size={15} /> Terminal verification</span>
+            <small>Inspect independently verified generated software</small>
+          </summary>
+          <div style={{ padding: "12px 0 4px" }}>
+            <TerminalVerificationView
+              authenticated={authenticated}
+              requestedJobId={verificationJob.jobId}
+              invalidJob={verificationJob.invalid}
+            />
           </div>
         </details>
 
