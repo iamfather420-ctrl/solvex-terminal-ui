@@ -288,7 +288,7 @@ export function DaisyAssistant({ authenticated, onPrepareProblem }: { authentica
   }
 
   return (
-    <section aria-label="Daisy SOLVEX assistant" style={{ borderTop: "1px solid var(--line)", padding: "16px", minWidth: 0 }}>
+    <section id="daisy-assistant" aria-label="Daisy SOLVEX assistant" style={{ borderTop: "1px solid var(--line)", padding: "16px", minWidth: 0 }}>
       <div className="panel-title" style={{ marginBottom: 6 }}>
         <MessageCircle size={16} />
         <span>DAISY · SOLVEX OS</span>
