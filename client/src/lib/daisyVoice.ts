@@ -176,28 +176,70 @@ async function speakChunk(text: string, fetchImpl: typeof fetch): Promise<Uint8A
   }
 }
 
-export async function resolveCanonicalUtterance(text: string, fetchImpl: typeof fetch = fetch): Promise<DaisyVoiceResolution> {
+export const DAISY_VOICE_CLIENT_MODULE_PATH = "/api/daisy/voice/client.mjs";
+
+type DaisyCanonicalClientResult = {
+  ok?: unknown;
+  profileId?: unknown;
+  provider?: unknown;
+  voiceId?: unknown;
+  sampleRateHz?: unknown;
+  wavBytes?: ArrayBuffer;
+  fallbackVoice?: unknown;
+};
+
+type DaisyCanonicalClient = {
+  speak(text: string): Promise<DaisyCanonicalClientResult>;
+};
+
+type DaisyCanonicalClientModule = {
+  loadDaisyCanonicalVoiceClient(options: { apiBase: string; fetchImpl: typeof fetch }): Promise<DaisyCanonicalClient>;
+};
+
+export type DaisyCanonicalClientLoader = () => Promise<DaisyCanonicalClient>;
+
+let canonicalClientPromise: Promise<DaisyCanonicalClient> | null = null;
+
+async function loadCanonicalClient(fetchImpl: typeof fetch): Promise<DaisyCanonicalClient> {
+  if (!canonicalClientPromise) {
+    canonicalClientPromise = (async () => {
+      const clientModule = await import(/* @vite-ignore */ DAISY_VOICE_CLIENT_MODULE_PATH) as DaisyCanonicalClientModule;
+      return clientModule.loadDaisyCanonicalVoiceClient({ apiBase: "", fetchImpl });
+    })().catch((error) => {
+      canonicalClientPromise = null;
+      throw error;
+    });
+  }
+  return canonicalClientPromise;
+}
+
+export async function resolveCanonicalUtterance(
+  text: string,
+  fetchImpl: typeof fetch = fetch,
+  loadClient?: DaisyCanonicalClientLoader,
+): Promise<DaisyVoiceResolution> {
   const cleaned = text.trim();
   if (!cleaned) return unavailable(cleaned, "Empty utterance.");
   try {
-    const chunks = chunkDaisySpeechText(cleaned);
-    const wavs: WavPcm[] = [];
-    for (const chunk of chunks) {
-      const bytes = await speakChunk(chunk, fetchImpl);
-      if (!bytes) {
-        return unavailable(cleaned, "Canonical Daisy voice is unavailable. Browser speech synthesis is not used.");
-      }
-      const parsed = parseWav(bytes);
-      if (!parsed) return unavailable(cleaned, "Canonical Daisy voice returned audio that could not be played.");
-      wavs.push(parsed);
+    const client = await (loadClient ? loadClient() : loadCanonicalClient(fetchImpl));
+    const synthesized = await client.speak(cleaned);
+    if (synthesized.ok !== true || synthesized.fallbackVoice != null
+      || synthesized.voiceId !== DAISY_CANONICAL_VOICE_F4
+      || synthesized.provider !== DAISY_CANONICAL_VOICE_PROVIDER
+      || synthesized.profileId !== DAISY_CANONICAL_VOICE_ID
+      || !(synthesized.wavBytes instanceof ArrayBuffer)) {
+      return unavailable(cleaned, "Canonical Daisy F4 client synthesis is unavailable. No fallback voice is used.");
     }
-    const wav = encodeWav(wavs);
-    if (!wav) return unavailable(cleaned, "Canonical Daisy voice returned mismatched audio chunks.");
-    const copy = new Uint8Array(wav.byteLength);
-    copy.set(wav);
+    const bytes = new Uint8Array(synthesized.wavBytes);
+    const parsed = parseWav(bytes);
+    if (!parsed || (synthesized.sampleRateHz && parsed.sampleRate !== synthesized.sampleRateHz)) {
+      return unavailable(cleaned, "Canonical Daisy client returned invalid WAV audio.");
+    }
+    const copy = new Uint8Array(bytes.byteLength);
+    copy.set(bytes);
     const audioUrl = URL.createObjectURL(new Blob([copy], { type: "audio/wav" }));
     return { kind: "canonical-audio", audioUrl, revoke: () => URL.revokeObjectURL(audioUrl) };
   } catch {
-    return unavailable(cleaned, "Canonical Daisy voice could not be loaded. Browser speech synthesis is not used.");
+    return unavailable(cleaned, "Canonical Daisy F4 client synthesis could not be loaded. Browser speech synthesis is not used.");
   }
 }
