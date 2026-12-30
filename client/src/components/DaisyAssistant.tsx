@@ -86,7 +86,7 @@ export function DaisyAssistant({ authenticated, onPrepareProblem }: { authentica
     void readCanonicalVoiceProfile().then(result => {
       if (!active) return;
       if (result.ok) {
-        setVoiceState("Canonical Supertonic 3 F4");
+        setVoiceState("Canonical profile F4. Speak is checked when Daisy replies.");
         setVoiceUnavailable(false);
       } else {
         setVoiceState(DAISY_VOICE_UNAVAILABLE_LABEL);
