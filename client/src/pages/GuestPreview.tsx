@@ -79,9 +79,13 @@ function parseProblemSubmission(raw: string): ParsedProblemSubmission {
     return match?.[1]?.trim() ?? "";
   };
   const firstHeading = headings.find(item => item.level === 1);
+  const titleSection = section("Short Business Problem Title", "Business Problem Title", "Problem Title", "Title");
+  const genericTitleHeadings = new Set(["short business problem title", "business problem title", "problem title", "title"]);
+  const headingTitle = firstHeading && !genericTitleHeadings.has(firstHeading.title) ? firstHeading.title : "";
   const firstContentLine = lines.find(line => line.trim() && !/^\s*[-*_]{3,}\s*$/.test(line));
-  const title = section("Problem Title", "Title") || firstHeading?.title ||
-    inline("Problem Title", "Title") || firstContentLine?.replace(/^\s*#+\s*/, "").trim() || "";
+  const title = titleSection.split("\n").map(line => line.trim()).find(Boolean) || headingTitle ||
+    inline("Short Business Problem Title", "Business Problem Title", "Problem Title", "Title") ||
+    firstContentLine?.replace(/^\s*#+\s*/, "").trim() || "";
   const industry = section("Industry", "Industry / Sector", "Business Industry") ||
     inline("Industry", "Industry / Sector", "Business Industry") || "Business";
   const constraintsText = section("Constraints", "Constraints and Requirements", "Requirements") ||
