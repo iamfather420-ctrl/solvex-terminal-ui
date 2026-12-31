@@ -48,12 +48,19 @@ function parseProblemSubmission(raw: string): ParsedProblemSubmission {
     return lines.slice(found.index + 1, end).join("\n").trim();
   };
   const firstHeading = headings.find(item => item.level === 1);
-  const title = firstHeading?.title || section("Problem Title", "Title") || lines.find(line => line.trim())?.replace(/^#+\s*/, "").trim() || "";
-  const industry = section("Industry");
-  const constraints = section("Constraints", "Constraints and Requirements").split("\n")
+  const titleSection = section("Short Business Problem Title", "Business Problem Title", "Problem Title", "Title");
+  const genericTitleHeadings = new Set(["short business problem title", "business problem title", "problem title", "title"]);
+  const headingTitle = firstHeading && !genericTitleHeadings.has(firstHeading.title.toLowerCase()) ? firstHeading.title : "";
+  const firstContentLine = lines.find(line => line.trim() && !/^\s*[-*_]{3,}\s*$/.test(line));
+  const title = titleSection.split("\n").map(line => line.trim()).find(Boolean)
+    || headingTitle
+    || firstContentLine?.replace(/^\s*#+\s*/, "").trim()
+    || "";
+  const industry = section("Industry", "Industry / Sector", "Business Industry");
+  const constraints = section("Constraints", "Constraints and Requirements", "Requirements").split("\n")
     .map(line => line.trim().replace(/^[-*+]\s+/, "").replace(/^\d+[.)]\s+/, ""))
     .filter(Boolean);
-  const expectedOutcome = section("Required Production Outcome", "Expected Production Outcome", "Expected Outcome");
+  const expectedOutcome = section("Required Production Outcome", "Production Outcome", "Expected Production Outcome", "Expected Outcome");
   return { title: title.slice(0, 160), industry: industry.slice(0, 120), constraints, expectedOutcome };
 }
 
