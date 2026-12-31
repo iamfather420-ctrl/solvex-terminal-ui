@@ -47,6 +47,30 @@ type MarketplaceSession = { sessionId: string; expiresAt: string; maxRuns: numbe
 type TestReceipt = { state?: string; passed?: boolean; outcome?: string; artifact_sha256?: string; [key: string]: unknown };
 type AndroidArtifactBuild = { state?: string; artifactId?: string; artifactSha256?: string; sizeBytes?: number; reason?: string; androidBuild?: { packageName?: string; unitTestCount?: number; sourceCommit?: string; signatureVerified?: boolean; unitTestsPassed?: boolean } };
 
+type ParsedProblemSubmission = { title: string; industry: string; constraints: string[]; expectedOutcome: string };
+
+function parseProblemSubmission(raw: string): ParsedProblemSubmission {
+  const lines = raw.replace(/\r\n?/g, "\n").split("\n");
+  const headings = lines.map((line, index) => {
+    const match = line.match(/^(#{1,6})\s+(.+?)\s*#*\s*$/);
+    return match ? { index, level: match[1].length, title: match[2].replace(/^\d+[.)]\s*/, "").replace(/[*_]/g, "").trim() } : null;
+  }).filter((item): item is { index: number; level: number; title: string } => Boolean(item));
+  const section = (...names: string[]) => {
+    const found = headings.find(item => names.some(name => item.title.toLowerCase() === name.toLowerCase()));
+    if (!found) return "";
+    const end = headings.find(item => item.index > found.index && item.level <= found.level)?.index ?? lines.length;
+    return lines.slice(found.index + 1, end).join("\n").trim();
+  };
+  const firstHeading = headings.find(item => item.level === 1);
+  const title = firstHeading?.title || section("Problem Title", "Title") || lines.find(line => line.trim())?.replace(/^#+\s*/, "").trim() || "";
+  const industry = section("Industry");
+  const constraints = section("Constraints", "Constraints and Requirements").split("\n")
+    .map(line => line.trim().replace(/^[-*+]\s+/, "").replace(/^\d+[.)]\s+/, ""))
+    .filter(Boolean);
+  const expectedOutcome = section("Required Production Outcome", "Expected Production Outcome", "Expected Outcome");
+  return { title: title.slice(0, 160), industry: industry.slice(0, 120), constraints, expectedOutcome };
+}
+
 const SESSION_KEY = "solvex:anonymous-workspace-session";
 const GRANT_KEY = "solvex:anonymous-workspace-grant";
 
@@ -59,10 +83,7 @@ async function readJson<T>(response: Response): Promise<T> {
 export default function GuestPreview() {
   const [session, setSession] = useState<WorkspaceSession | null>(null);
   const [sessionLoading, setSessionLoading] = useState(true);
-  const [title, setTitle] = useState("");
-  const [industry, setIndustry] = useState("");
-  const [description, setDescription] = useState("");
-  const [constraints, setConstraints] = useState("");
+  const [fullSubmission, setFullSubmission] = useState("");
   const [submitting, setSubmitting] = useState(false);
   const [problem, setProblem] = useState<GuestProblem | null>(null);
   const [job, setJob] = useState<SolutionJob | null>(null);
@@ -216,6 +237,11 @@ export default function GuestPreview() {
   const submitProblem = async (event: FormEvent) => {
     event.preventDefault();
     if (!session || submitting) return;
+    const parsed = parseProblemSubmission(fullSubmission);
+    if (!parsed.title || !parsed.industry || fullSubmission.trim().length < 20) {
+      setError("Paste the complete problem and include its title and an Industry section.");
+      return;
+    }
     setSubmitting(true);
     setError("");
     setNotice("");
@@ -227,8 +253,8 @@ export default function GuestPreview() {
         method: "POST",
         headers: { Authorization: `Bearer ${session.token}`, "Content-Type": "application/json", Accept: "application/json" },
         body: JSON.stringify({
-          title: title.trim(), industry: industry.trim(), description: description.trim(),
-          constraints: constraints.split("\n").map(value => value.trim()).filter(Boolean),
+          title: parsed.title, industry: parsed.industry, description: fullSubmission.trim(),
+          constraints: parsed.constraints,
         }),
         cache: "no-store",
       });
@@ -248,10 +274,7 @@ export default function GuestPreview() {
       } else {
         await startTrial(body.problem.id);
       }
-      setTitle("");
-      setIndustry("");
-      setDescription("");
-      setConstraints("");
+      setFullSubmission("");
     } catch (cause) {
       setError(cause instanceof Error ? cause.message : "Problem submission failed.");
     } finally {
@@ -496,20 +519,12 @@ export default function GuestPreview() {
           </div>
 
           <form onSubmit={submitProblem} className="space-y-4">
-            <label className="block text-sm font-medium">What business problem needs solving?
-              <input required maxLength={160} value={title} onChange={event => setTitle(event.target.value)} placeholder="Short problem title" className="mt-2 w-full rounded-lg border border-slate-700 bg-slate-950 px-3 py-3 text-sm outline-none focus:border-cyan-500" />
-            </label>
-            <label className="block text-sm font-medium">Industry
-              <input required maxLength={120} value={industry} onChange={event => setIndustry(event.target.value)} placeholder="Industry or business area" className="mt-2 w-full rounded-lg border border-slate-700 bg-slate-950 px-3 py-3 text-sm outline-none focus:border-cyan-500" />
-            </label>
-            <label className="block text-sm font-medium">Describe the problem
-              <textarea required minLength={20} maxLength={20000} rows={5} value={description} onChange={event => setDescription(event.target.value)} placeholder="Describe the situation, constraints, affected systems, and desired outcome…" className="mt-2 w-full rounded-lg border border-slate-700 bg-slate-950 px-3 py-3 text-sm leading-6 outline-none focus:border-cyan-500" />
-            </label>
-            <label className="block text-sm font-medium">Constraints <span className="font-normal text-slate-500">(optional, one per line)</span>
-              <textarea maxLength={12000} rows={2} value={constraints} onChange={event => setConstraints(event.target.value)} placeholder="Timing, budget, integrations, operational limits…" className="mt-2 w-full rounded-lg border border-slate-700 bg-slate-950 px-3 py-3 text-sm outline-none focus:border-cyan-500" />
+            <label className="block text-sm font-medium">Complete problem submission
+              <span className="mt-1 block text-xs font-normal text-slate-400">Paste everything in one shot: problem title, industry, short business problem, problem description, constraints, required production outcome, and the actual problem to generate.</span>
+              <textarea required minLength={20} maxLength={20000} rows={14} value={fullSubmission} onChange={event => setFullSubmission(event.target.value)} placeholder={"# Problem title\n\n## Industry\n...\n\n## Short Business Problem\n...\n\n## Problem Description\n...\n\n## Constraints\n...\n\n## Actual Problem to Generate\n...\n\n### Required Production Outcome\n..."} className="mt-2 w-full rounded-lg border border-slate-700 bg-slate-950 px-3 py-3 font-mono text-xs leading-6 outline-none focus:border-cyan-500" />
             </label>
             <p className="text-xs leading-5 text-slate-500">Submitting starts the existing bounded pre-purchase solution trial. It does not authorize purchase, publication, or release.</p>
-            <button type="submit" disabled={!session || sessionLoading || submitting || !title.trim() || !industry.trim() || description.trim().length < 20} className="flex w-full items-center justify-center gap-2 rounded-lg bg-cyan-600 px-4 py-3 font-semibold text-white hover:bg-cyan-500 disabled:cursor-not-allowed disabled:opacity-50">
+            <button type="submit" disabled={!session || sessionLoading || submitting || fullSubmission.trim().length < 20} className="flex w-full items-center justify-center gap-2 rounded-lg bg-cyan-600 px-4 py-3 font-semibold text-white hover:bg-cyan-500 disabled:cursor-not-allowed disabled:opacity-50">
               {submitting ? <><LoaderCircle size={16} className="animate-spin" /> Submitting problem…</> : "Submit problem"}
             </button>
           </form>
