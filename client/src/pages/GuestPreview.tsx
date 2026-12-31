@@ -29,6 +29,20 @@ type SolutionJob = {
   guestTestAvailable: boolean;
 };
 type CatalogSolution = { productId: string; sku: string; name: string };
+type PublishedMarketplaceProduct = {
+  id: string;
+  slug: string;
+  name: string;
+  description: string;
+  category: string;
+  platform: string;
+  priceCents: number;
+  currency: string;
+  verified: boolean;
+  availability: string;
+  productPageUrl: string;
+  verificationPageUrl: string;
+};
 type MarketplaceSession = { sessionId: string; expiresAt: string; maxRuns: number; productId?: string };
 type TestReceipt = { state?: string; passed?: boolean; outcome?: string; artifact_sha256?: string; [key: string]: unknown };
 type AndroidArtifactBuild = { state?: string; artifactId?: string; artifactSha256?: string; sizeBytes?: number; reason?: string; androidBuild?: { packageName?: string; unitTestCount?: number; sourceCommit?: string; signatureVerified?: boolean; unitTestsPassed?: boolean } };
@@ -56,6 +70,8 @@ export default function GuestPreview() {
   const [catalog, setCatalog] = useState<CatalogSolution[]>([]);
   const [catalogLoading, setCatalogLoading] = useState(true);
   const [catalogMessage, setCatalogMessage] = useState("");
+  const [publishedProducts, setPublishedProducts] = useState<PublishedMarketplaceProduct[]>([]);
+  const [publishedCatalogState, setPublishedCatalogState] = useState("LOADING");
   const [trialBusy, setTrialBusy] = useState(false);
   const [grantBusy, setGrantBusy] = useState(false);
   const [artifactBuildBusy, setArtifactBuildBusy] = useState(false);
@@ -73,6 +89,29 @@ export default function GuestPreview() {
   const [terminalOpen, setTerminalOpen] = useState(false);
   const progressRef = useRef<HTMLElement | null>(null);
   const [selectedProductId, setSelectedProductId] = useState(() => new URLSearchParams(window.location.search).get("productId") ?? "");
+
+  useEffect(() => {
+    let active = true;
+    void fetch("/api/enterprise/marketplace/catalog", {
+      headers: { Accept: "application/json" },
+      cache: "no-store",
+    }).then(async response => {
+      const body = await readJson<{ state?: string; products?: PublishedMarketplaceProduct[]; execution_authorized?: boolean }>(response);
+      if (!response.ok || body.state !== "AUTHORITATIVE_PUBLISHED_CATALOG" || body.execution_authorized !== false) {
+        throw new Error(body.state || "CANONICAL_MARKETPLACE_CATALOG_UNAVAILABLE");
+      }
+      if (active) {
+        setPublishedProducts(Array.isArray(body.products) ? body.products : []);
+        setPublishedCatalogState("AUTHORITATIVE_PUBLISHED_CATALOG");
+      }
+    }).catch(() => {
+      if (active) {
+        setPublishedProducts([]);
+        setPublishedCatalogState("CANONICAL_MARKETPLACE_CATALOG_UNAVAILABLE");
+      }
+    });
+    return () => { active = false; };
+  }, []);
 
   const loadProblem = useCallback(async (active: WorkspaceSession, problemId: string) => {
     const response = await fetch(`/api/guest-preview/workspace-sessions/${active.id}/problems/${problemId}`, {
@@ -425,6 +464,25 @@ export default function GuestPreview() {
           <h1 className="mt-3 text-3xl font-semibold tracking-tight sm:text-4xl">Your problem-solving workspace</h1>
           <p className="mt-3 max-w-2xl text-sm leading-6 text-slate-400">Submit a business problem or test an existing approved JIT solution. No account or guest identity is required before purchase.</p>
         </header>
+
+        <section className="mb-6 rounded-2xl border border-slate-800 bg-slate-900/70 p-4 sm:p-5" aria-label="Canonical published marketplace catalog">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div>
+              <h2 className="text-base font-semibold">Published SOLVEX marketplace</h2>
+              <p className="mt-1 text-xs text-slate-400">Live published records from the same canonical catalog used by uarefake.com and the SOLVEX Android app.</p>
+            </div>
+            <a href="https://uarefake.com/marketplace" className="text-xs font-medium text-cyan-300 hover:text-cyan-200">Open marketplace</a>
+          </div>
+          {publishedCatalogState === "LOADING" ? <p className="mt-3 text-sm text-slate-400">Loading canonical published products…</p> :
+            publishedCatalogState !== "AUTHORITATIVE_PUBLISHED_CATALOG" ? <p className="mt-3 text-sm text-amber-300">The canonical catalog is temporarily unavailable. No cached or unverified products are shown.</p> :
+              publishedProducts.length ? <div className="mt-3 grid gap-2 sm:grid-cols-2">
+                {publishedProducts.map(product => <a key={product.id} href={product.productPageUrl} className="rounded-lg border border-slate-800 bg-slate-950 p-3 hover:border-cyan-700">
+                  <span className="block text-sm font-medium text-slate-100">{product.name}</span>
+                  <span className="mt-1 block text-xs text-slate-400">{product.category} · {product.platform} · {product.verified ? "Independently verified" : "Not verified"}</span>
+                  <span className="mt-2 block text-xs text-slate-500">{product.description}</span>
+                </a>)}
+              </div> : <p className="mt-3 text-sm text-slate-400">No products are currently published in the canonical catalog. Verified candidates remain unpublished until pricing and license policy requirements are satisfied.</p>}
+        </section>
 
         <section className="rounded-2xl border border-slate-800 bg-slate-900/80 p-4 shadow-xl sm:p-6">
           <div className="mb-5 flex flex-wrap items-center justify-between gap-3">
