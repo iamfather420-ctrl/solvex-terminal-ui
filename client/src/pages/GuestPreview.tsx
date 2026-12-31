@@ -51,24 +51,52 @@ type ParsedProblemSubmission = { title: string; industry: string; constraints: s
 
 function parseProblemSubmission(raw: string): ParsedProblemSubmission {
   const lines = raw.replace(/\r\n?/g, "\n").split("\n");
+  const cleanLabel = (value: string) => value
+    .replace(/^\d+[.)]\s*/, "")
+    .replace(/^\*+|\*+$/g, "")
+    .replace(/^_+|_+$/g, "")
+    .replace(/:$/, "")
+    .trim()
+    .toLowerCase();
   const headings = lines.map((line, index) => {
-    const match = line.match(/^(#{1,6})\s+(.+?)\s*#*\s*$/);
-    return match ? { index, level: match[1].length, title: match[2].replace(/^\d+[.)]\s*/, "").replace(/[*_]/g, "").trim() } : null;
+    const match = line.match(/^\s*(#{1,6})\s+(.+?)\s*#*\s*$/);
+    return match ? { index, level: match[1].length, title: cleanLabel(match[2]) } : null;
   }).filter((item): item is { index: number; level: number; title: string } => Boolean(item));
   const section = (...names: string[]) => {
-    const found = headings.find(item => names.some(name => item.title.toLowerCase() === name.toLowerCase()));
+    const accepted = names.map(cleanLabel);
+    const found = headings.find(item => accepted.includes(item.title));
     if (!found) return "";
     const end = headings.find(item => item.index > found.index && item.level <= found.level)?.index ?? lines.length;
     return lines.slice(found.index + 1, end).join("\n").trim();
   };
+  const inline = (...names: string[]) => {
+    const accepted = names.map(name => name.toLowerCase());
+    const found = lines.find(line => {
+      const match = line.match(/^\s*(?:[-*+]\s*)?([^:：]{2,60})\s*[:：]\s*(.+)\s*$/);
+      return Boolean(match && accepted.includes(cleanLabel(match[1])));
+    });
+    const match = found?.match(/^\s*(?:[-*+]\s*)?[^:：]{2,60}\s*[:：]\s*(.+)\s*$/);
+    return match?.[1]?.trim() ?? "";
+  };
   const firstHeading = headings.find(item => item.level === 1);
-  const title = firstHeading?.title || section("Problem Title", "Title") || lines.find(line => line.trim())?.replace(/^#+\s*/, "").trim() || "";
-  const industry = section("Industry");
-  const constraints = section("Constraints", "Constraints and Requirements").split("\n")
+  const firstContentLine = lines.find(line => line.trim() && !/^\s*[-*_]{3,}\s*$/.test(line));
+  const title = section("Problem Title", "Title") || firstHeading?.title ||
+    inline("Problem Title", "Title") || firstContentLine?.replace(/^\s*#+\s*/, "").trim() || "";
+  const industry = section("Industry", "Industry / Sector", "Business Industry") ||
+    inline("Industry", "Industry / Sector", "Business Industry") || "Business";
+  const constraintsText = section("Constraints", "Constraints and Requirements", "Requirements") ||
+    inline("Constraints", "Requirements");
+  const constraints = constraintsText.split("\n")
     .map(line => line.trim().replace(/^[-*+]\s+/, "").replace(/^\d+[.)]\s+/, ""))
-    .filter(Boolean);
-  const expectedOutcome = section("Required Production Outcome", "Expected Production Outcome", "Expected Outcome");
-  return { title: title.slice(0, 160), industry: industry.slice(0, 120), constraints, expectedOutcome };
+    .filter(Boolean).slice(0, 40).map(line => line.slice(0, 300));
+  const expectedOutcome = section("Required Production Outcome", "Production Outcome", "Expected Production Outcome", "Expected Outcome") ||
+    inline("Required Production Outcome", "Production Outcome", "Expected Production Outcome", "Expected Outcome");
+  return {
+    title: title.replace(/^\s*#+\s*/, "").slice(0, 160) || "Untitled problem",
+    industry: industry.slice(0, 120),
+    constraints,
+    expectedOutcome: expectedOutcome.slice(0, 4000),
+  };
 }
 
 const SESSION_KEY = "solvex:anonymous-workspace-session";
@@ -245,8 +273,8 @@ export default function GuestPreview() {
     event.preventDefault();
     if (!session || submitting) return;
     const parsed = parseProblemSubmission(fullSubmission);
-    if (!parsed.title || !parsed.industry || fullSubmission.trim().length < 20) {
-      setError("Paste the complete problem and include its title and an Industry section.");
+    if (!parsed.title || fullSubmission.trim().length < 20) {
+      setError("Paste the problem you want SOLVEX to solve (at least 20 characters).");
       return;
     }
     setSubmitting(true);
@@ -260,8 +288,8 @@ export default function GuestPreview() {
         method: "POST",
         headers: { Authorization: `Bearer ${session.token}`, "Content-Type": "application/json", Accept: "application/json" },
         body: JSON.stringify({
-          title: parsed.title, industry: parsed.industry, description: fullSubmission.trim(),
-          constraints: parsed.constraints,
+          title: parsed.title, industry: parsed.industry || "Business", description: fullSubmission.trim(),
+          constraints: parsed.constraints, expected_outcome: parsed.expectedOutcome || undefined,
         }),
         cache: "no-store",
       });
