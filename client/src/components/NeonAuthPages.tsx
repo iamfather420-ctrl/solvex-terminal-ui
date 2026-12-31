@@ -81,8 +81,11 @@ export function NeonAuthPages() {
   // Only resume when Neon actually returned OAuth callback parameters; a marker
   // by itself must never authorize a pre-existing session to enter the workspace.
   const hasNeonOAuthContinuation = params.has("sig") && params.has("ba_param");
-  const hasExplicitOAuthCallback = params.get("solvex_auth_callback") === "1" &&
-    (params.has("code") || params.has("state") || hasNeonOAuthContinuation);
+  // Neon Managed Better Auth completes Google's code exchange on its own callback
+  // endpoint, then redirects to callbackURL with the session cookie already set.
+  // That final app redirect is marked by solvex_auth_callback and need not carry
+  // the provider's authorization code or state parameters.
+  const hasExplicitOAuthCallback = params.get("solvex_auth_callback") === "1";
   const isAuthCallback = hasExplicitOAuthCallback || hasNeonOAuthContinuation;
   const forceInteractiveAuth = !isAuthCallback && /(^|\s)(login|create)(\s|$)/i.test(params.get("prompt") ?? "");
   // Google OAuth credentials are now configured in the production Neon Auth
@@ -175,7 +178,7 @@ export function NeonAuthPages() {
         .catch(() => alive && setError("Unable to load the requesting application."));
     }
     return () => { alive = false; };
-  }, [isConsent, params, hasOAuthRequest, auth]);
+  }, [isConsent, params, hasOAuthRequest, isAuthCallback, forceInteractiveAuth, auth]);
 
   const signInWithGoogle = async () => {
     if (!auth) {
