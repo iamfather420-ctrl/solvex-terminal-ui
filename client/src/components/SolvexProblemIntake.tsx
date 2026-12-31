@@ -33,6 +33,30 @@ const SUPPORTING_FILE_LIMIT = 512 * 1024;
 const SUPPORTING_TOTAL_LIMIT = 600 * 1024;
 const SUPPORTING_COUNT_LIMIT = 3;
 
+type ParsedProblemSubmission = { title: string; industry: string; constraints: string[]; expectedOutcome: string };
+
+function parseProblemSubmission(raw: string): ParsedProblemSubmission {
+  const lines = raw.replace(/\r\n?/g, "\n").split("\n");
+  const headings = lines.map((line, index) => {
+    const match = line.match(/^(#{1,6})\s+(.+?)\s*#*\s*$/);
+    return match ? { index, level: match[1].length, title: match[2].replace(/^\d+[.)]\s*/, "").replace(/[*_]/g, "").trim() } : null;
+  }).filter((item): item is { index: number; level: number; title: string } => Boolean(item));
+  const section = (...names: string[]) => {
+    const found = headings.find(item => names.some(name => item.title.toLowerCase() === name.toLowerCase()));
+    if (!found) return "";
+    const end = headings.find(item => item.index > found.index && item.level <= found.level)?.index ?? lines.length;
+    return lines.slice(found.index + 1, end).join("\n").trim();
+  };
+  const firstHeading = headings.find(item => item.level === 1);
+  const title = firstHeading?.title || section("Problem Title", "Title") || lines.find(line => line.trim())?.replace(/^#+\s*/, "").trim() || "";
+  const industry = section("Industry");
+  const constraints = section("Constraints", "Constraints and Requirements").split("\n")
+    .map(line => line.trim().replace(/^[-*+]\s+/, "").replace(/^\d+[.)]\s+/, ""))
+    .filter(Boolean);
+  const expectedOutcome = section("Required Production Outcome", "Expected Production Outcome", "Expected Outcome");
+  return { title: title.slice(0, 160), industry: industry.slice(0, 120), constraints, expectedOutcome };
+}
+
 function formatFileSize(bytes: number) {
   return bytes < 1024 * 1024 ? `${(bytes / 1024).toFixed(0)} KB` : `${(bytes / (1024 * 1024)).toFixed(1)} MB`;
 }
@@ -57,11 +81,7 @@ export function SolvexProblemIntake({ draftDescription = "" }: { draftDescriptio
   const [jobs, setJobs] = useState<Record<string, JobView>>({});
   const [evidence, setEvidence] = useState<Record<string, EvidenceView>>({});
   const [engineBoundary, setEngineBoundary] = useState("Engine dispatch has not been read.");
-  const [title, setTitle] = useState("");
-  const [industry, setIndustry] = useState("");
-  const [description, setDescription] = useState("");
-  const [constraints, setConstraints] = useState("");
-  const [expectedOutcome, setExpectedOutcome] = useState("");
+  const [fullSubmission, setFullSubmission] = useState("");
   const [error, setError] = useState("");
   const [notice, setNotice] = useState("");
   const [busy, setBusy] = useState(false);
@@ -209,8 +229,7 @@ export function SolvexProblemIntake({ draftDescription = "" }: { draftDescriptio
   useEffect(() => {
     const draft = draftDescription.trim();
     if (!draft) return;
-    setDescription(draft.slice(0, 20_000));
-    setTitle((current) => current.trim() ? current : draft.split(/[\n.!?]/)[0].trim().slice(0, 160));
+    setFullSubmission(draft.slice(0, 20_000));
   }, [draftDescription]);
 
   const submit = async (event: FormEvent) => {
@@ -219,17 +238,22 @@ export function SolvexProblemIntake({ draftDescription = "" }: { draftDescriptio
       setError("Submission is blocked until tenant identity and persistence are verified.");
       return;
     }
+    const parsed = parseProblemSubmission(fullSubmission);
+    if (!parsed.title || !parsed.industry || fullSubmission.trim().length < 20) {
+      setError("Paste the complete problem and include its title and an Industry section.");
+      return;
+    }
     setBusy(true);
     setSupportingFiles(current => current.map(item => ({ ...item, uploadStatus: "Uploading" })));
     setError("");
     setNotice("");
     try {
       const body = new FormData();
-      body.append("title", title.trim());
-      body.append("industry", industry.trim());
-      body.append("description", description.trim());
-      body.append("constraints", JSON.stringify(constraints.split("\n").map(value => value.trim()).filter(Boolean)));
-      body.append("expected_outcome", expectedOutcome.trim());
+      body.append("title", parsed.title);
+      body.append("industry", parsed.industry);
+      body.append("description", fullSubmission.trim());
+      body.append("constraints", JSON.stringify(parsed.constraints));
+      body.append("expected_outcome", parsed.expectedOutcome);
       supportingFiles.forEach(item => body.append("supporting_documents", item.file, item.file.name));
       const response = await fetch("/api/enterprise/problems", {
         method: "POST",
@@ -248,11 +272,7 @@ export function SolvexProblemIntake({ draftDescription = "" }: { draftDescriptio
       window.sessionStorage.setItem("solvex:last-problem-receipt", JSON.stringify(receipt));
       setSubmissionReceipt(receipt);
       setNotice(`Persisted under the verified tenant. Problem ID: ${payload.problem.id}. Upload is confirmed; extraction results are shown in the receipt below. Document inclusion in a solution job remains NOT_STARTED.`);
-      setTitle("");
-      setIndustry("");
-      setDescription("");
-      setConstraints("");
-      setExpectedOutcome("");
+      setFullSubmission("");
       setSupportingFiles([]);
       await load();
     } catch (cause) {
@@ -277,10 +297,10 @@ export function SolvexProblemIntake({ draftDescription = "" }: { draftDescriptio
         credentials: "include",
         headers: { "content-type": "application/json" },
         body: JSON.stringify({
-          title: title.trim(),
-          description: description.trim(),
-          category: industry.trim(),
-          constraints: constraints.split("\n").map(value => value.trim()).filter(Boolean),
+          title: parseProblemSubmission(fullSubmission).title,
+          description: fullSubmission.trim(),
+          category: parseProblemSubmission(fullSubmission).industry,
+          constraints: parseProblemSubmission(fullSubmission).constraints,
           customerConfirmed: true,
         }),
       });
@@ -395,20 +415,9 @@ export function SolvexProblemIntake({ draftDescription = "" }: { draftDescriptio
 
         {session && canSubmit && (
           <form onSubmit={submit} className="terminal-intake-form">
-            <label>Problem title
-              <input required maxLength={160} value={title} onChange={event => setTitle(event.target.value)} placeholder="What business problem needs solving?" />
-            </label>
-            <label>Industry
-              <input required maxLength={120} value={industry} onChange={event => setIndustry(event.target.value)} placeholder="Manufacturing, logistics, financial services…" />
-            </label>
-            <label>Problem description
-              <textarea required minLength={20} maxLength={20000} rows={5} value={description} onChange={event => setDescription(event.target.value)} placeholder="Describe the situation, affected systems, constraints, and desired outcome…" />
-            </label>
-            <label>Constraints <span>(one per line)</span>
-              <textarea maxLength={12000} rows={3} value={constraints} onChange={event => setConstraints(event.target.value)} placeholder="Budget, compliance, timing, integrations…" />
-            </label>
-            <label>Expected outcome <span>(optional)</span>
-              <textarea maxLength={12000} rows={3} value={expectedOutcome} onChange={event => setExpectedOutcome(event.target.value)} placeholder="What should improve or be delivered if the problem is solved?" />
+            <label>Complete problem submission
+              <span style={{ display: "block", marginTop: 4 }}>Paste the entire structured problem here — title, industry, business problem, description, constraints, required production outcome, and actual problem to generate.</span>
+              <textarea required minLength={20} maxLength={20000} rows={14} value={fullSubmission} onChange={event => setFullSubmission(event.target.value)} placeholder={"# Problem title\n\n## Industry\n...\n\n## Short Business Problem\n...\n\n## Problem Description\n...\n\n## Constraints\n...\n\n## Actual Problem to Generate\n...\n\n### Required Production Outcome\n..."} style={{ width: "100%", marginTop: 8, fontFamily: "ui-monospace, SFMono-Regular, Menlo, monospace", lineHeight: 1.55 }} />
             </label>
             <div className="supporting-documents" aria-label="Problem resolution supporting documents">
               <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 12 }}>
