@@ -192,7 +192,11 @@ export default function GuestPreview() {
           const value = JSON.parse(cached) as WorkspaceSession;
           if (value.id && value.token && Date.parse(value.expiresAt) > Date.now()) {
             setSession(value);
-            await Promise.all([loadHistory(value), loadCatalog(value)]);
+            // Enable problem intake as soon as the authenticated workspace exists.
+            // History and catalog hydration are secondary and must not block submission.
+            setSessionLoading(false);
+            void loadHistory(value).catch(() => undefined);
+            void loadCatalog(value);
             return;
           }
         } catch { /* create a fresh temporary session */ }
@@ -212,7 +216,10 @@ export default function GuestPreview() {
       window.sessionStorage.setItem(SESSION_KEY, JSON.stringify(created));
       setSession(created);
       setNotice("Temporary workspace ready. No account or guest identity was created.");
-      await Promise.all([loadHistory(created), loadCatalog(created)]);
+      // Do not hold the submit button disabled while optional history/catalog requests load.
+      setSessionLoading(false);
+      void loadHistory(created).catch(() => undefined);
+      void loadCatalog(created);
     } catch (cause) {
       setError(cause instanceof Error ? cause.message : "Could not open the anonymous SOLVEX workspace.");
     } finally {
