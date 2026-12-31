@@ -38,6 +38,7 @@ describe("terminal enterprise gateway", () => {
       "/api/enterprise/solution-jobs/00000000-0000-4000-8000-000000000000/verification/evidence",
       "/api/enterprise/solution-jobs/00000000-0000-4000-8000-000000000000/verification/reverify",
       "/api/enterprise/marketplace/verification-candidates",
+      "/api/enterprise/marketplace/catalog",
       "/api/guest-preview/sessions",
       "/api/guest-preview/sessions/00000000-0000-4000-8000-000000000000/runs",
     ]) expect(isUpstreamApiPath(route)).toBe(true);
