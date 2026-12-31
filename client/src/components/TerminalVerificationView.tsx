@@ -14,6 +14,7 @@ import {
   type VerificationFailure,
 } from "@/lib/verificationClient";
 import { isVerificationJobId, verificationRecordPath } from "@/lib/verificationRouting";
+import { publishedProductLink } from "@/lib/publishedProductLink";
 
 type LoadState =
   | { kind: "idle" }
@@ -231,6 +232,13 @@ export function TerminalVerificationView({
               <p className="verification-notice status-configured">{stateLabel(record.state)}</p>
               <p className="mono" style={{ margin: "8px 0 0", fontSize: 12 }}>Job {record.jobId}</p>
               {record.productId && <p className="mono muted" style={{ margin: "4px 0 0", fontSize: 11 }}>Product {record.productId}</p>}
+              {publishedProductLink(record, inspection?.status === "matched") && (
+                <p style={{ margin: "8px 0 0", fontSize: 12 }}>
+                  <a href={publishedProductLink(record, inspection?.status === "matched")!} rel="noreferrer">
+                    View published product on uarefake.com
+                  </a>
+                </p>
+              )}
             </div>
 
             <div>
