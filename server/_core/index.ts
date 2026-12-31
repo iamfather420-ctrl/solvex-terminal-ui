@@ -1,3 +1,4 @@
+import { terminalDeploymentHealth } from "../deploymentHealth.js";
 import "dotenv/config";
 import express, { type Request, type Response } from "express";
 import { createServer } from "http";
@@ -375,7 +376,7 @@ export async function createApp(server: ReturnType<typeof createServer> = create
   registerSecurityMiddleware(app);
   app.use(express.json({ limit: "50mb" }));
   app.use(express.urlencoded({ limit: "50mb", extended: true }));
-  app.get("/api/health", (_req, res) => res.json({ status: "ok", service: "shared-workspace", runner: process.env.WORKSPACE_ROOT ? "configured" : "waiting" }));
+  app.get("/api/health", (_req, res) => res.json(terminalDeploymentHealth()));
   app.all("/api/daisy/voice/profile", (req, res) => { void proxyDaisyCanonical(req, res); });
   app.all("/api/daisy/voice/speak", (req, res) => { void proxyDaisyCanonical(req, res); });
   app.all("/api/daisy/voice/client", (req, res) => { void proxyDaisyCanonical(req, res); });

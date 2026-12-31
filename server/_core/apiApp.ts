@@ -1,3 +1,4 @@
+import { terminalDeploymentHealth } from "../deploymentHealth.js";
 import "dotenv/config";
 import express, { type Request, type Response } from "express";
 import { createExpressMiddleware } from "@trpc/server/adapters/express";
@@ -138,7 +139,7 @@ export function createApiApp() {
   registerSecurityMiddleware(app);
   app.use(express.json({ limit: "50mb" }));
   app.use(express.urlencoded({ limit: "50mb", extended: true }));
-  app.get("/api/health", (_req, res) => res.json({ status: "ok", service: "shared-workspace", runner: process.env.WORKSPACE_ROOT ? "configured" : "waiting" }));
+  app.get("/api/health", (_req, res) => res.json(terminalDeploymentHealth()));
   app.use("/api/daisy", daisyChatRouter);
   app.get("/api/platform/config.js", (_req, res) => res.set("Cache-Control", "no-store").type("application/javascript").send(publicPlatformScript()));
   registerStorageProxy(app);

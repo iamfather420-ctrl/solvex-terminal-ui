@@ -9,7 +9,7 @@ describe("legal footer links", () => {
   it("points Terms, Privacy, Refund, and License at uarefake.com", () => {
     const source = readFileSync(join(here, "LegalFooterLinks.tsx"), "utf8");
     for (const path of ["/terms", "/privacy", "/refund", "/license"]) {
-      expect(source).toContain(`https://uarefake.com${path}`);
+      expect(source).toContain(`https://uarefake.com/#${path.slice(1)}`);
     }
   });
 });
