@@ -1,8 +1,8 @@
 const LEGAL_LINKS = [
-  { href: "https://uarefake.com/terms", label: "Terms" },
-  { href: "https://uarefake.com/privacy", label: "Privacy" },
-  { href: "https://uarefake.com/refund", label: "Refund" },
-  { href: "https://uarefake.com/license", label: "License" },
+  { href: "https://uarefake.com/#terms", label: "Terms" },
+  { href: "https://uarefake.com/#privacy", label: "Privacy" },
+  { href: "https://uarefake.com/#refund", label: "Refund" },
+  { href: "https://uarefake.com/#license", label: "License" },
 ] as const;
 
 export function LegalFooterLinks() {
