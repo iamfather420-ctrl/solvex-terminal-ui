@@ -1,6 +1,8 @@
 import { createAuthClient } from "@neon/auth";
 
-const NEON_AUTH_URL = "https://ep-shy-salad-aynlw4d5.neonauth.c-5.us-east-2.aws.neon.tech/neondb/auth";
+// Keep the previously working production Auth endpoint. The c-5 endpoint
+// introduced in PR #84 caused browser requests to fail before Google opened.
+const NEON_AUTH_URL = "https://ep-mute-block-axvy7jjd.neonauth.c-4.us-east-2.aws.neon.tech/neondb/auth";
 
 type AuthClient = any;
 
