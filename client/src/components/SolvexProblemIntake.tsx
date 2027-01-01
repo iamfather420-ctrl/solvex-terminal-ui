@@ -381,6 +381,7 @@ export function SolvexProblemIntake({ draftDescription = "" }: { draftDescriptio
           description: fullSubmission.trim(),
           category: parseProblemSubmission(fullSubmission).industry,
           constraints: parseProblemSubmission(fullSubmission).constraints,
+          engineering_spec: parseProblemSubmission(fullSubmission).engineeringSpec,
           customerConfirmed: true,
         }),
       });
