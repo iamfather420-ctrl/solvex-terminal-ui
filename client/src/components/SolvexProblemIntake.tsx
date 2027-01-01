@@ -330,7 +330,7 @@ export function SolvexProblemIntake({ draftDescription = "" }: { draftDescriptio
       const body = new FormData();
       body.append("title", parsed.title);
       body.append("industry", parsed.industry);
-      body.append("description", fullSubmission.trim());
+      body.append("description", parsed.engineeringSpec.completeProblemDescription);
       body.append("constraints", JSON.stringify(parsed.constraints));
       body.append("expected_outcome", parsed.expectedOutcome);
       body.append("engineering_spec", JSON.stringify(parsed.engineeringSpec));
@@ -378,7 +378,7 @@ export function SolvexProblemIntake({ draftDescription = "" }: { draftDescriptio
         headers: { "content-type": "application/json" },
         body: JSON.stringify({
           title: parseProblemSubmission(fullSubmission).title,
-          description: fullSubmission.trim(),
+          description: parseProblemSubmission(fullSubmission).engineeringSpec.completeProblemDescription,
           category: parseProblemSubmission(fullSubmission).industry,
           constraints: parseProblemSubmission(fullSubmission).constraints,
           engineering_spec: parseProblemSubmission(fullSubmission).engineeringSpec,
