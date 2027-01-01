@@ -368,6 +368,11 @@ export function SolvexProblemIntake({ draftDescription = "" }: { draftDescriptio
       setError("The canonical engine requires a verified tenant session.");
       return;
     }
+    const parsed = parseProblemSubmission(fullSubmission);
+    if (parsed.missingSections.length > 0) {
+      setError("The engineering intake is incomplete. Missing sections: " + parsed.missingSections.join("; "));
+      return;
+    }
     setEngineBusy(true);
     setError("");
     setEngineNote("");
@@ -377,11 +382,11 @@ export function SolvexProblemIntake({ draftDescription = "" }: { draftDescriptio
         credentials: "include",
         headers: { "content-type": "application/json" },
         body: JSON.stringify({
-          title: parseProblemSubmission(fullSubmission).title,
-          description: parseProblemSubmission(fullSubmission).engineeringSpec.completeProblemDescription,
-          category: parseProblemSubmission(fullSubmission).industry,
-          constraints: parseProblemSubmission(fullSubmission).constraints,
-          engineering_spec: parseProblemSubmission(fullSubmission).engineeringSpec,
+          title: parsed.title,
+          description: parsed.engineeringSpec.completeProblemDescription,
+          category: parsed.industry,
+          constraints: parsed.constraints,
+          engineering_spec: parsed.engineeringSpec,
           customerConfirmed: true,
         }),
       });
