@@ -108,8 +108,8 @@ export function readGuidePage(authenticated: boolean): GuideTarget[] {
     {
       id: "intake", title: "Problem intake", find: () => query("#solvex-intake"),
       explanation: authenticated
-        ? "Use problem intake to describe your business problem. Enter a title, industry, and description, add any constraints and an expected outcome, then review everything before submitting. Submitting a problem does not authorize execution or release."
-        : "This is problem intake. After you sign in, you can enter a title, industry, problem description, constraints, and optional supporting documents here. The full form is hidden until your tenant session is verified.",
+        ? "Use problem intake to submit one complete engineering specification with all 17 required sections: title, industry, problem description, operating environment, capabilities, data sources, processing logic, integrations, security, functional and nonfunctional requirements, constraints, failure recovery, deliverables, acceptance criteria, deployment requirements, and final result. The intake validates and stores each section separately. Submission does not itself authorize production execution or release."
+        : "This is the structured 17-section engineering intake. After verified sign-in, paste the complete specification and optionally attach supporting documents. The intake validates all 17 sections before persisting the problem under your tenant.",
       aliases: ["intake", "problem intake", "submit a problem", "submit my problem", "submit problem", "submit a business problem", "new problem", "describe my problem", "describe a problem", "business problem", "intake form", "submit", "submission", "canonical engine", "run the engine"],
     },
     {
