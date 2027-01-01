@@ -33,35 +33,105 @@ const SUPPORTING_FILE_LIMIT = 512 * 1024;
 const SUPPORTING_TOTAL_LIMIT = 600 * 1024;
 const SUPPORTING_COUNT_LIMIT = 3;
 
-type ParsedProblemSubmission = { title: string; industry: string; constraints: string[]; expectedOutcome: string };
+type EngineeringSpec = {
+  businessProblemTitle: string;
+  industry: string;
+  completeProblemDescription: string;
+  operatingEnvironment: string;
+  requiredSystemCapabilities: string;
+  requiredInputsDataSources: string;
+  processingDecisionLogic: string;
+  integrationInterfaceRequirements: string;
+  securityPrivacyAuthorization: string;
+  functionalRequirements: string;
+  nonfunctionalRequirements: string;
+  constraintsProhibitedBehaviors: string;
+  failureHandlingRecovery: string;
+  requiredOutputsDeliverables: string;
+  verificationAcceptanceCriteria: string;
+  productionDeploymentRequirements: string;
+  finalEndResult: string;
+};
+type ParsedProblemSubmission = {
+  title: string;
+  industry: string;
+  constraints: string[];
+  expectedOutcome: string;
+  engineeringSpec: EngineeringSpec;
+  missingSections: string[];
+};
 
 function parseProblemSubmission(raw: string): ParsedProblemSubmission {
   const lines = raw.replace(/\r\n?/g, "\n").split("\n");
   const headings = lines.map((line, index) => {
     const match = line.match(/^(#{1,6})\s+(.+?)\s*#*\s*$/);
-    return match ? { index, level: match[1].length, title: match[2].replace(/^\d+[.)]\s*/, "").replace(/[*_]/g, "").trim() } : null;
+    if (!match) return null;
+    const title = match[2].replace(/^\d+[.)]\s*/, "").replace(/[*_]/g, "").trim();
+    return { index, level: match[1].length, title: title.toLowerCase().replace(/[^a-z0-9]+/g, "") };
   }).filter((item): item is { index: number; level: number; title: string } => Boolean(item));
+
   const section = (...names: string[]) => {
-    const found = headings.find(item => names.some(name => item.title.toLowerCase() === name.toLowerCase()));
+    const aliases = new Set(names.map(name => name.toLowerCase().replace(/[^a-z0-9]+/g, "")));
+    const found = headings.find(item => aliases.has(item.title));
     if (!found) return "";
-    const end = headings.find(item => item.index > found.index && item.level <= found.level)?.index ?? lines.length;
-    return lines.slice(found.index + 1, end).join("\n").trim();
+    const next = headings.find(item => item.index > found.index && item.level <= found.level);
+    return lines.slice(found.index + 1, next?.index ?? lines.length).join("\n").trim();
   };
-  const firstHeading = headings.find(item => item.level === 1);
-  const titleSection = section("Short Business Problem Title", "Business Problem Title", "Problem Title", "Title");
-  const genericTitleHeadings = new Set(["short business problem title", "business problem title", "problem title", "title"]);
-  const headingTitle = firstHeading && !genericTitleHeadings.has(firstHeading.title.toLowerCase()) ? firstHeading.title : "";
-  const firstContentLine = lines.find(line => line.trim() && !/^\s*[-*_]{3,}\s*$/.test(line));
-  const title = titleSection.split("\n").map(line => line.trim()).find(Boolean)
-    || headingTitle
-    || firstContentLine?.replace(/^\s*#+\s*/, "").trim()
-    || "";
-  const industry = section("Industry", "Industry / Sector", "Business Industry");
-  const constraints = section("Constraints", "Constraints and Requirements", "Requirements").split("\n")
+  const pick = (...names: string[]) => section(...names);
+
+  const engineeringSpec: EngineeringSpec = {
+    businessProblemTitle: pick("Business Problem Title", "Short Business Problem Title", "Problem Title", "Title"),
+    industry: pick("Industry", "Industry Sector", "Business Industry"),
+    completeProblemDescription: pick("Complete Problem Description", "Problem Description"),
+    operatingEnvironment: pick("Operating Environment"),
+    requiredSystemCapabilities: pick("Required System Capabilities"),
+    requiredInputsDataSources: pick("Required Inputs and Data Sources", "Required Inputs Data Sources", "Required Inputs"),
+    processingDecisionLogic: pick("Processing and Decision Logic", "Processing Decision Logic"),
+    integrationInterfaceRequirements: pick("Integration Requirements", "Integration and Interface Requirements", "Integration Interface Requirements"),
+    securityPrivacyAuthorization: pick("Security Privacy and Authorization", "Security, Privacy and Authorization"),
+    functionalRequirements: pick("Functional Requirements"),
+    nonfunctionalRequirements: pick("Nonfunctional Requirements", "Non-Functional Requirements"),
+    constraintsProhibitedBehaviors: pick("Constraints and Prohibited Behaviors", "Constraints"),
+    failureHandlingRecovery: pick("Failure Handling and Recovery", "Failure Handling Recovery"),
+    requiredOutputsDeliverables: pick("Required Outputs and Deliverables", "Required Outputs Deliverables"),
+    verificationAcceptanceCriteria: pick("Verification and Acceptance Criteria", "Verification Acceptance Criteria"),
+    productionDeploymentRequirements: pick("Production Deployment Requirements"),
+    finalEndResult: pick("Final End Result", "End Result", "Required Production Outcome", "Expected Production Outcome", "Expected Outcome"),
+  };
+  const labels: Record<keyof EngineeringSpec, string> = {
+    businessProblemTitle: "Business Problem Title",
+    industry: "Industry",
+    completeProblemDescription: "Complete Problem Description",
+    operatingEnvironment: "Operating Environment",
+    requiredSystemCapabilities: "Required System Capabilities",
+    requiredInputsDataSources: "Required Inputs and Data Sources",
+    processingDecisionLogic: "Processing and Decision Logic",
+    integrationInterfaceRequirements: "Integration and Interface Requirements",
+    securityPrivacyAuthorization: "Security, Privacy and Authorization",
+    functionalRequirements: "Functional Requirements",
+    nonfunctionalRequirements: "Nonfunctional Requirements",
+    constraintsProhibitedBehaviors: "Constraints and Prohibited Behaviors",
+    failureHandlingRecovery: "Failure Handling and Recovery",
+    requiredOutputsDeliverables: "Required Outputs and Deliverables",
+    verificationAcceptanceCriteria: "Verification and Acceptance Criteria",
+    productionDeploymentRequirements: "Production Deployment Requirements",
+    finalEndResult: "Final End Result",
+  };
+  const missingSections = (Object.keys(engineeringSpec) as Array<keyof EngineeringSpec>)
+    .filter(key => !engineeringSpec[key].trim()).map(key => labels[key]);
+  const title = engineeringSpec.businessProblemTitle.split("\n").map(line => line.trim()).find(Boolean) ?? "";
+  const industry = engineeringSpec.industry.split("\n").map(line => line.trim()).find(Boolean) ?? "";
+  const constraints = engineeringSpec.constraintsProhibitedBehaviors.split("\n")
     .map(line => line.trim().replace(/^[-*+]\s+/, "").replace(/^\d+[.)]\s+/, ""))
     .filter(Boolean);
-  const expectedOutcome = section("Required Production Outcome", "Production Outcome", "Expected Production Outcome", "Expected Outcome");
-  return { title: title.slice(0, 160), industry: industry.slice(0, 120), constraints, expectedOutcome };
+  return {
+    title: title.slice(0, 160),
+    industry: industry.slice(0, 120),
+    constraints,
+    expectedOutcome: engineeringSpec.finalEndResult,
+    engineeringSpec,
+    missingSections,
+  };
 }
 
 function formatFileSize(bytes: number) {
@@ -246,8 +316,10 @@ export function SolvexProblemIntake({ draftDescription = "" }: { draftDescriptio
       return;
     }
     const parsed = parseProblemSubmission(fullSubmission);
-    if (!parsed.title || !parsed.industry || fullSubmission.trim().length < 20) {
-      setError("Paste the complete problem and include its title and an Industry section.");
+    if (!parsed.title || !parsed.industry || fullSubmission.trim().length < 20 || parsed.missingSections.length > 0) {
+      setError(parsed.missingSections.length
+        ? "The engineering intake is incomplete. Missing sections: " + parsed.missingSections.join("; ")
+        : "Include a business problem title and an Industry section.");
       return;
     }
     setBusy(true);
@@ -261,6 +333,7 @@ export function SolvexProblemIntake({ draftDescription = "" }: { draftDescriptio
       body.append("description", fullSubmission.trim());
       body.append("constraints", JSON.stringify(parsed.constraints));
       body.append("expected_outcome", parsed.expectedOutcome);
+      body.append("engineering_spec", JSON.stringify(parsed.engineeringSpec));
       supportingFiles.forEach(item => body.append("supporting_documents", item.file, item.file.name));
       const response = await fetch("/api/enterprise/problems", {
         method: "POST",
