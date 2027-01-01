@@ -1,0 +1,146 @@
+/**
+ * Stage 22 product-open contract (terminal client side).
+ *
+ * Full-Build (authoritative backend, Kinetic host) is expected to implement:
+ *   GET /api/products/:productId          -> manifest JSON (see below)
+ *   GET /api/products/:productId/open     -> generated product (HTML for web_app)
+ *   GET /api/products/:productId/download -> artifact bytes (attachment)
+ * All three are tenant-authenticated server-side in Full-Build. The terminal
+ * gateway (server/productGateway.ts) re-checks the tenant session and the
+ * manifest tenant before proxying any of them; this module only normalizes
+ * and labels what the gateway returns. It never grants access by itself.
+ *
+ * Manifest fields accepted (flat, or nested under `product` / `manifest`):
+ *   productId|id, tenantId|tenant_id, title|name, productType|type|kind,
+ *   availability, releaseAuthorization (boolean | string |
+ *   { authorized|releaseAuthorized|state }), artifactSha256|sha256|digest,
+ *   evidenceSha256|evidenceDigest|evidence{sha256|digest},
+ *   problemId|submissionId, problemTitle, solutionJobId|jobId,
+ *   problemUrl (same-origin path only; anything else is dropped).
+ * tenantId is REQUIRED by the terminal gateway: a manifest without it, or
+ * with a tenant different from the verified session tenant, fails closed.
+ */
+
+export type ProductManifest = {
+  productId: string;
+  tenantId: string;
+  title: string;
+  productType: string;
+  availability: string;
+  releaseAuthorized: boolean;
+  releaseLabel: string;
+  availabilityLabel: string;
+  artifactSha256: string | null;
+  evidenceSha256: string | null;
+  problemId: string | null;
+  problemTitle: string | null;
+  solutionJobId: string | null;
+  problemUrl: string;
+  openUrl: string;
+  downloadUrl: string;
+};
+
+const PRODUCT_ID = /^[A-Za-z0-9][A-Za-z0-9_-]{2,127}$/;
+const SHA256 = /^[a-f0-9]{64}$/i;
+
+export function isProductId(value: unknown): value is string {
+  return typeof value === "string" && PRODUCT_ID.test(value);
+}
+
+function record(value: unknown): Record<string, unknown> {
+  return value && typeof value === "object" && !Array.isArray(value)
+    ? (value as Record<string, unknown>)
+    : {};
+}
+
+function str(...values: unknown[]): string | null {
+  for (const value of values) {
+    if (typeof value === "string" && value.trim()) return value.trim();
+    if (typeof value === "number" && Number.isFinite(value)) return String(value);
+  }
+  return null;
+}
+
+function digest(...values: unknown[]): string | null {
+  const value = str(...values);
+  return value && SHA256.test(value) ? value.toLowerCase() : null;
+}
+
+export function releaseAuthorizedFrom(value: unknown): boolean {
+  if (value === true) return true;
+  if (typeof value === "string") {
+    return ["AUTHORIZED", "RELEASE_AUTHORIZED", "APPROVED", "RELEASED", "PUBLISHED"].includes(
+      value.trim().toUpperCase(),
+    );
+  }
+  if (!value || typeof value !== "object") return false;
+  const obj = record(value);
+  if (obj.authorized === true || obj.releaseAuthorized === true || obj.approved === true) return true;
+  const state = obj.state ?? obj.status;
+  return typeof state === "string" ? releaseAuthorizedFrom(state) : false;
+}
+
+export function availabilityLabel(availability: string): string {
+  switch (availability.trim().toUpperCase()) {
+    case "GENERATED_VERIFIED_LOCAL":
+      return "Generated and verified locally — not published";
+    case "GENERATED":
+    case "GENERATED_UNVERIFIED":
+      return "Generated — verification not confirmed";
+    case "PUBLISHED":
+    case "RELEASED":
+      return "Published";
+    case "BLOCKED":
+      return "Blocked";
+    default:
+      return availability ? `Availability: ${availability}` : "Availability not confirmed";
+  }
+}
+
+export function releaseLabel(authorized: boolean): string {
+  return authorized ? "Release authorized" : "Not release-authorized — do not treat as published";
+}
+
+function sameOriginPath(value: unknown): string | null {
+  if (typeof value !== "string") return null;
+  if (!value.startsWith("/") || value.startsWith("//") || value.includes("\\")) return null;
+  return value;
+}
+
+/** Returns null when the payload cannot be trusted as this product's manifest. */
+export function normalizeProductManifest(payload: unknown, expectedProductId: string): ProductManifest | null {
+  const root = record(payload);
+  const body = { ...root, ...record(root.product), ...record(root.manifest) };
+  const productId = str(body.productId, body.id);
+  if (!productId || productId !== expectedProductId || !isProductId(productId)) return null;
+  const tenantId = str(body.tenantId, body.tenant_id);
+  if (!tenantId) return null;
+  const availability = str(body.availability, body.state) ?? "UNKNOWN";
+  const releaseAuthorized = releaseAuthorizedFrom(
+    body.releaseAuthorization ?? body.releaseAuthorized ?? body.approvedForCommercialRelease,
+  );
+  const evidence = record(body.evidence);
+  const problemId = str(body.problemId, body.submissionId, body.problem_id);
+  const solutionJobId = str(body.solutionJobId, body.jobId, body.solution_job_id);
+  const problemUrl =
+    sameOriginPath(body.problemUrl) ??
+    (solutionJobId ? `/verification/${encodeURIComponent(solutionJobId)}` : "/workspace");
+  return {
+    productId,
+    tenantId,
+    title: str(body.title, body.name) ?? "Generated product",
+    productType: str(body.productType, body.type, body.kind) ?? "unknown",
+    availability,
+    releaseAuthorized,
+    releaseLabel: releaseLabel(releaseAuthorized),
+    availabilityLabel: availabilityLabel(availability),
+    artifactSha256: digest(body.artifactSha256, body.sha256, body.digest),
+    evidenceSha256: digest(body.evidenceSha256, body.evidenceDigest, evidence.sha256, evidence.digest),
+    problemId,
+    problemTitle: str(body.problemTitle, body.originalProblemTitle),
+    solutionJobId,
+    problemUrl,
+    openUrl: `/api/products/${encodeURIComponent(productId)}/open`,
+    downloadUrl: `/api/products/${encodeURIComponent(productId)}/download`,
+  };
+}

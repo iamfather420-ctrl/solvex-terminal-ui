@@ -22,6 +22,7 @@ import { mcpBearerMatches } from "./mcpAuth";
 import { registerSecurityMiddleware } from "./securityHeaders";
 import { proxyDaisyCanonical } from "../daisyVoiceProxy";
 import { attachDaisySessionProxy } from "../daisySessionProxy";
+import { createProductGatewayHandler } from "../productGateway";
 
 async function authenticate(req: Request) {
   const user = await authenticateSolvexRequest(req);
@@ -390,6 +391,9 @@ export async function createApp(server: ReturnType<typeof createServer> = create
   for (const path of SOLVEX_AUTH_PATHS) app.get(path, proxySolvexAuth);
   app.use("/api/enterprise", proxySolvexEnterprise);
   app.use("/api/guest-preview", proxyGuestPreview);
+  // Authenticated Stage 22 product-open: tenant session + manifest tenant
+  // binding are re-checked server-side before any product bytes are proxied.
+  app.use("/api/products", createProductGatewayHandler());
   app.get("/api/platform/config.js", (_req, res) => res.set("Cache-Control", "no-store").type("application/javascript").send(publicPlatformScript()));
   registerStorageProxy(app);
   app.get("/api/terminal/stream/:id", async (req, res) => {
