@@ -214,6 +214,36 @@ describe("terminal verification client", () => {
     expect(verificationJobFromSearch("?job=not-a-job")).toEqual({ present: true, jobId: "not-a-job", invalid: true });
   });
 
+  it("exposes the Stage 22 product link from readback fields when a product exists", () => {
+    const record = parseTerminalVerification(verificationPayload({
+      productUrl: "/products/11111111-1111-4111-8111-111111111111",
+      productStatus: "GENERATED_VERIFIED_LOCAL",
+      releaseAuthorization: false,
+    })) as TerminalVerificationRecord;
+    expect(record.product.productPath).toBe("/products/11111111-1111-4111-8111-111111111111");
+    expect(record.product.availabilityLabel).toContain("not published");
+    expect(record.product.releaseAuthorized).toBe(false);
+    expect(record.product.artifactSha256).toBe(ARTIFACT);
+    expect(record.product.absentLabel).toBeNull();
+  });
+
+  it("rejects an off-origin productUrl and reports honest absence for a failed job", () => {
+    const redirected = parseTerminalVerification(verificationPayload({
+      productUrl: "https://evil.example/products/11111111-1111-4111-8111-111111111111",
+    })) as TerminalVerificationRecord;
+    expect(redirected.product.productPath).toBe("/products/11111111-1111-4111-8111-111111111111");
+
+    const absent = parseTerminalVerification(verificationPayload({
+      productId: null,
+      productUrl: null,
+      productStatus: null,
+      state: "FAILED",
+    })) as TerminalVerificationRecord;
+    expect(absent.productId).toBeNull();
+    expect(absent.product.productPath).toBeNull();
+    expect(absent.product.absentLabel).toContain("not generated");
+  });
+
   it("strips internal service names from customer-facing verification text", async () => {
     const result = await readVerificationRecord(JOB, vi.fn(async () => jsonResponse(200, {
       verification: verificationPayload({

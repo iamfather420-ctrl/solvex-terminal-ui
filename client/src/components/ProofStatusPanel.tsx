@@ -1,6 +1,8 @@
 import { useCallback, useEffect, useState } from "react";
 import { AlertCircle, CheckCircle2, Circle, RefreshCw, ShieldAlert } from "lucide-react";
 import { authorizationLabel, evidenceReleaseLabel, problemScopedJobPath } from "@shared/solvexCoreBoundary";
+import { parseProductReadback } from "@shared/productReadback";
+import { ProductReadbackNotice } from "@/components/ProductReadbackNotice";
 
 type Problem = {
   id: string;
@@ -23,12 +25,29 @@ type Stage = {
 
 type JobResponse = {
   state?: string;
+  // Stage 22 product readback fields, present only when a product exists.
+  productId?: unknown;
+  productUrl?: unknown;
+  productStatus?: unknown;
+  productAvailability?: unknown;
+  availability?: unknown;
+  artifactSha256?: unknown;
+  releaseAuthorization?: unknown;
+  product?: unknown;
   job?: {
     id: string;
     status: string;
     source_sha256?: string | null;
     created_at?: string;
     stages?: Stage[];
+    productId?: unknown;
+    productUrl?: unknown;
+    productStatus?: unknown;
+    productAvailability?: unknown;
+    availability?: unknown;
+    artifactSha256?: unknown;
+    releaseAuthorization?: unknown;
+    product?: unknown;
   };
   worker_dispatch?: string;
   publication_authorization?: string;
@@ -203,6 +222,11 @@ export function ProofStatusPanel() {
                     Artifact digest recorded: {selectedJob.source_sha256}
                   </p>
                 )}
+                <ProductReadbackNotice
+                  readback={parseProductReadback([selectedJob, selectedJobResponse], {
+                    jobStatus: selectedJob?.status ?? selectedProblem.solution_job_status,
+                  })}
+                />
                 <div style={{ borderTop: "1px solid var(--line)", marginTop: 10 }}>
                   <div className="panel-title" style={{ padding: "12px 0" }}>RECORDED PIPELINE STAGES · {stages.length}</div>
                   {stages.length === 0 && <p className="status-text">NO STAGE RECEIPTS RECORDED.</p>}

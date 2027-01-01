@@ -1,6 +1,8 @@
 import { useEffect, useRef, useState, type FormEvent } from "react";
 import { AlertTriangle, ArrowUpRight, LockKeyhole, Plus, RefreshCw, ShieldCheck, X } from "lucide-react";
 import { signOutNeonAuthSession } from "./useNeonAuthClient";
+import { parseProductReadback } from "@shared/productReadback";
+import { ProductReadbackNotice } from "@/components/ProductReadbackNotice";
 
 type TenantSession = {
   user?: { email?: string };
@@ -19,7 +21,27 @@ type JobView = {
   state?: string;
   worker_dispatch?: string;
   publication_authorization?: string;
-  job?: { status?: string; source_sha256?: string | null };
+  // Stage 22 product readback fields, present only when a product exists.
+  productId?: unknown;
+  productUrl?: unknown;
+  productStatus?: unknown;
+  productAvailability?: unknown;
+  availability?: unknown;
+  artifactSha256?: unknown;
+  releaseAuthorization?: unknown;
+  product?: unknown;
+  job?: {
+    status?: string;
+    source_sha256?: string | null;
+    productId?: unknown;
+    productUrl?: unknown;
+    productStatus?: unknown;
+    productAvailability?: unknown;
+    availability?: unknown;
+    artifactSha256?: unknown;
+    releaseAuthorization?: unknown;
+    product?: unknown;
+  };
 };
 type EvidenceView = { state?: string; required?: string[] };
 type SupportingDocumentReceipt = {
@@ -579,6 +601,13 @@ export function SolvexProblemIntake({ draftDescription = "" }: { draftDescriptio
                         ? ` · evidence ${proof?.state ?? "UNVERIFIED"} · release ${job?.publication_authorization ?? "NOT_GRANTED"}`
                         : ""}
                     </small>
+                    {problem.solution_job_id && (
+                      <ProductReadbackNotice
+                        readback={parseProductReadback([job?.job, job], {
+                          jobStatus: job?.job?.status ?? problem.solution_job_status,
+                        })}
+                      />
+                    )}
                     {problem.customer_trial_available && (!problem.solution_job_id || problem.solution_job_status === "QUEUED") && (
                       <div style={{ marginTop: 10 }}>
                         <p className="status-text" style={{ marginBottom: 8 }}>

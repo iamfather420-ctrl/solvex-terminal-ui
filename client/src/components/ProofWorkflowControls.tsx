@@ -1,5 +1,7 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { AlertCircle, CheckCircle2, Circle, LoaderCircle, Play, RefreshCw, ShieldCheck } from "lucide-react";
+import { parseProductReadback, withProductReadbackFields } from "@shared/productReadback";
+import { ProductReadbackNotice } from "@/components/ProductReadbackNotice";
 
 type Problem = {
   id: string;
@@ -28,6 +30,15 @@ type Job = {
   guest_test_available?: boolean;
   started_at?: string | null;
   finished_at?: string | null;
+  // Stage 22 product readback fields, present only when a product exists.
+  productId?: unknown;
+  productUrl?: unknown;
+  productStatus?: unknown;
+  productAvailability?: unknown;
+  availability?: unknown;
+  artifactSha256?: unknown;
+  releaseAuthorization?: unknown;
+  product?: unknown;
 };
 type ApiPayload = {
   state?: string;
@@ -45,6 +56,14 @@ type ApiPayload = {
   grantId?: string;
   production_release_authorized?: boolean;
   delivery_authorized?: boolean;
+  productId?: unknown;
+  productUrl?: unknown;
+  productStatus?: unknown;
+  productAvailability?: unknown;
+  availability?: unknown;
+  artifactSha256?: unknown;
+  releaseAuthorization?: unknown;
+  product?: unknown;
 };
 
 async function readApi(response: Response): Promise<ApiPayload> {
@@ -143,7 +162,7 @@ export function ProofWorkflowControls({ authenticated }: { authenticated: boolea
         try {
           const jobResponse = await fetch(`/api/enterprise/solution-jobs/${encodeURIComponent(jobId)}`, { credentials: "include", cache: "no-store" });
           const jobPayload = await readApi(jobResponse);
-          return [jobId, jobPayload.job ?? {}] as const;
+          return [jobId, withProductReadbackFields(jobPayload.job ?? {}, jobPayload)] as const;
         } catch {
           return [jobId, { status: "READBACK_UNAVAILABLE" }] as const;
         }
@@ -168,7 +187,7 @@ export function ProofWorkflowControls({ authenticated }: { authenticated: boolea
           cache: "no-store",
         });
         const payload = await readApi(response);
-        if (!stopped) setJobs(current => ({ ...current, [jobId]: payload.job ?? {} }));
+        if (!stopped) setJobs(current => ({ ...current, [jobId]: withProductReadbackFields(payload.job ?? {}, payload) }));
       } catch {
         // Keep the last authenticated receipt snapshot visible during a transient poll failure.
       }
@@ -204,7 +223,7 @@ export function ProofWorkflowControls({ authenticated }: { authenticated: boolea
             cache: "no-store",
           });
           const jobPayload = await readApi(jobResponse);
-          setJobs(current => ({ ...current, [payload.job_id as string]: jobPayload.job ?? {} }));
+          setJobs(current => ({ ...current, [payload.job_id as string]: withProductReadbackFields(jobPayload.job ?? {}, jobPayload) }));
         } catch {
           // The active-job poll will retry; dispatch acceptance remains distinct from readback.
         }
@@ -311,6 +330,7 @@ export function ProofWorkflowControls({ authenticated }: { authenticated: boolea
                     <strong>{selectedJob?.status ?? selected?.solution_job_status ?? "LOADING"}</strong>
                     {selectedJob?.source_sha256 && <p className="status-text" style={{ overflowWrap: "anywhere" }}>Candidate SHA-256: {selectedJob.source_sha256}</p>}
                     <p className="status-text">The exact job and every stage state are read back from the enterprise service. A stage is checked off only after its receipt is persisted and returned.</p>
+                    <ProductReadbackNotice readback={parseProductReadback(selectedJob, { jobStatus })} />
                   </div>
                 )}
                 <section aria-label="Live SOLVEX execution terminal" style={{ border: "1px solid var(--line-strong)", borderRadius: 8, overflow: "hidden", background: "#080d0c", marginTop: 12 }}>
