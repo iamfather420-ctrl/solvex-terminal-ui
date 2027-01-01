@@ -15,6 +15,7 @@ import {
 } from "@/lib/verificationClient";
 import { isVerificationJobId, verificationRecordPath } from "@/lib/verificationRouting";
 import { publishedProductLink } from "@/lib/publishedProductLink";
+import { ProductReadbackNotice } from "@/components/ProductReadbackNotice";
 
 type LoadState =
   | { kind: "idle" }
@@ -206,19 +207,26 @@ export function TerminalVerificationView({
         {candidates.length > 0 && (
           <div style={{ display: "grid", gap: 8 }}>
             {candidates.map(candidate => (
-              <button
-                key={candidate.jobId}
-                type="button"
-                className="button"
-                onClick={() => onSelect(candidate.jobId)}
-                style={{
-                  justifyContent: "space-between",
-                  borderColor: selectedJobId === candidate.jobId ? "var(--lime-dim)" : undefined,
-                }}
-              >
-                <span className="mono" style={{ fontSize: 11 }}>{candidate.jobId}</span>
-                <span className="status-text">{stateLabel(candidate.state)}</span>
-              </button>
+              <div key={candidate.jobId} style={{ display: "flex", gap: 8, alignItems: "stretch" }}>
+                <button
+                  type="button"
+                  className="button"
+                  onClick={() => onSelect(candidate.jobId)}
+                  style={{
+                    flex: 1,
+                    justifyContent: "space-between",
+                    borderColor: selectedJobId === candidate.jobId ? "var(--lime-dim)" : undefined,
+                  }}
+                >
+                  <span className="mono" style={{ fontSize: 11 }}>{candidate.jobId}</span>
+                  <span className="status-text">{stateLabel(candidate.state)}</span>
+                </button>
+                {candidate.product.productPath && (
+                  <a className="button button-small" href={candidate.product.productPath}>
+                    Open product
+                  </a>
+                )}
+              </div>
             ))}
           </div>
         )}
@@ -231,7 +239,7 @@ export function TerminalVerificationView({
             <div>
               <p className="verification-notice status-configured">{stateLabel(record.state)}</p>
               <p className="mono" style={{ margin: "8px 0 0", fontSize: 12 }}>Job {record.jobId}</p>
-              {record.productId && <p className="mono muted" style={{ margin: "4px 0 0", fontSize: 11 }}>Product {record.productId}</p>}
+              <ProductReadbackNotice readback={record.product} />
               {publishedProductLink(record, inspection?.status === "matched") && (
                 <p style={{ margin: "8px 0 0", fontSize: 12 }}>
                   <a href={publishedProductLink(record, inspection?.status === "matched")!} rel="noreferrer">

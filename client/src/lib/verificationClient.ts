@@ -1,4 +1,7 @@
 import { isVerificationJobId } from "./verificationRouting";
+import { parseProductReadback, type ProductReadback } from "@shared/productReadback";
+
+export type { ProductReadback };
 
 export const VERIFICATION_CANDIDATES_PATH = "/api/enterprise/marketplace/verification-candidates";
 
@@ -40,6 +43,8 @@ export type VerificationPrice = {
 export type TerminalVerificationRecord = {
   jobId: string;
   productId: string | null;
+  /** Stage 22 product readback: link/availability/release/SHA, or honest absence. */
+  product: ProductReadback;
   state: string;
   artifactSha256: string | null;
   sourceSha256: string | null;
@@ -190,9 +195,11 @@ export function parseTerminalVerification(value: unknown): TerminalVerificationR
   const state = asString(record?.state);
   if (!record || !jobId || !state) return null;
   if (record.executionAuthorized === true) return null;
+  const product = parseProductReadback(record, { jobStatus: state });
   return {
     jobId,
-    productId: asString(record.productId),
+    productId: product.productId,
+    product,
     state,
     artifactSha256: asString(record.artifactSha256),
     sourceSha256: asString(record.sourceSha256),
