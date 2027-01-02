@@ -5,10 +5,12 @@ import type { ProductReadback } from "@shared/productReadback";
  * Stage 22 product readback display shared by the verification page and the
  * workspace job/evidence panels. Renders only what the readback actually
  * reported. A product link is rendered ONLY for an openable product
- * (readback.openable): a BLOCKED/UNAVAILABLE/FAILED/WITHDRAWN/NOT_GENERATED
- * record still carries a productId/productUrl upstream, but presence of an
- * id is not an openable product, so those states get an honest blocked
- * notice with the record id and NO link. It never fetches product bytes;
+ * (readback.openable, fail-closed: explicitly PASSED + available only):
+ * a BLOCKED/NOT_AVAILABLE/FAILED record still carries a
+ * productId/productUrl upstream, and an absent/UNKNOWN status or
+ * availability confirms nothing — presence of an id is not an openable
+ * product, so those states get an honest notice with the record id and
+ * NO link. It never fetches product bytes;
  * opening the product goes through the authenticated product page and its
  * tenant-checked gateway.
  */

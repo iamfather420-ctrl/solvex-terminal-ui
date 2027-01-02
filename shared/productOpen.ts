@@ -31,10 +31,13 @@ export type ProductManifest = {
   status: string;
   availability: string;
   /**
-   * False when status or availability reports BLOCKED / UNAVAILABLE /
-   * FAILED / WITHDRAWN / NOT_GENERATED. A BLOCKED Stage 22 record still
-   * carries a real productId/productUrl upstream — presence of an id is
-   * NOT an openable product, so surfaces must not link/open/download it.
+   * Fail-closed: true ONLY when status is explicitly PASSED and
+   * availability is explicitly an available value (see
+   * isProductOpenable). Absent/UNKNOWN/NOT_AVAILABLE/BLOCKED/FAILED or
+   * any unrecognized value is NOT openable. A BLOCKED Stage 22 record
+   * still carries a real productId/productUrl upstream — presence of an
+   * id is NOT an openable product, so surfaces must not
+   * link/open/download it.
    */
   openable: boolean;
   releaseAuthorized: boolean;
@@ -55,16 +58,48 @@ export type ProductManifest = {
 export const NOT_OPENABLE_PRODUCT_STATES = new Set([
   "BLOCKED",
   "UNAVAILABLE",
+  "NOT_AVAILABLE",
   "FAILED",
   "WITHDRAWN",
   "NOT_GENERATED",
   "NOT_CREATED",
   "NONE",
+  "UNKNOWN",
 ]);
 
 export function isProductNotOpenable(...states: Array<string | null | undefined>): boolean {
   return states.some(
     state => typeof state === "string" && NOT_OPENABLE_PRODUCT_STATES.has(state.trim().toUpperCase()),
+  );
+}
+
+/**
+ * The only status/availability pair that may be presented or proxied as
+ * an openable product, matching what Full-Build actually emits
+ * (stage22-persistence.ts / http.ts, migrations 0041+0043):
+ *   status:       PASSED (BLOCKED/FAILED records are never openable)
+ *   availability: GENERATED_VERIFIED_LOCAL for a PASSED product;
+ *                 HOSTED / RELEASED are the other DB-allowed available
+ *                 values. BLOCKED/FAILED records carry NOT_AVAILABLE.
+ * Anything else — absent, UNKNOWN, NOT_AVAILABLE, or an unrecognized
+ * string in either field — fails closed: not openable.
+ */
+export const OPENABLE_PRODUCT_STATUSES = new Set(["PASSED"]);
+export const OPENABLE_PRODUCT_AVAILABILITIES = new Set([
+  "GENERATED_VERIFIED_LOCAL",
+  "HOSTED",
+  "RELEASED",
+]);
+
+export function isProductOpenable(
+  status: string | null | undefined,
+  availability: string | null | undefined,
+): boolean {
+  return (
+    typeof status === "string" &&
+    OPENABLE_PRODUCT_STATUSES.has(status.trim().toUpperCase()) &&
+    typeof availability === "string" &&
+    OPENABLE_PRODUCT_AVAILABILITIES.has(availability.trim().toUpperCase())
   );
 }
 
@@ -118,10 +153,15 @@ export function availabilityLabel(availability: string): string {
     case "PUBLISHED":
     case "RELEASED":
       return "Published";
+    case "HOSTED":
+      return "Hosted";
     case "BLOCKED":
       return "Blocked";
     case "UNAVAILABLE":
-      return "Unavailable";
+    case "NOT_AVAILABLE":
+      return "Not available";
+    case "UNKNOWN":
+      return "Availability not confirmed";
     case "FAILED":
       return "Generation failed";
     case "WITHDRAWN":
@@ -171,7 +211,9 @@ export function normalizeProductManifest(payload: unknown, expectedProductId: st
     productType: str(body.productType, body.type, body.kind) ?? "unknown",
     status,
     availability,
-    openable: !isProductNotOpenable(status, availability),
+    // Deterministic blocked-record ids are never openable, even if a
+    // payload inconsistently claims PASSED/available alongside one.
+    openable: !productId.startsWith("prod-blocked-") && isProductOpenable(status, availability),
     releaseAuthorized,
     releaseLabel: releaseLabel(releaseAuthorized),
     availabilityLabel: availabilityLabel(availability),

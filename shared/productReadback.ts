@@ -15,6 +15,11 @@
  *   in favour of the constructed canonical path (no open redirect).
  * - Availability/release/SHA are shown only when actually reported and
  *   well-formed; absence is never dressed up as success.
+ * - Openable is fail-closed: only an explicitly PASSED status together
+ *   with an explicitly available availability (GENERATED_VERIFIED_LOCAL /
+ *   HOSTED / RELEASED — the values Full-Build emits) links. A productId
+ *   whose status/availability is absent, UNKNOWN, NOT_AVAILABLE, or
+ *   unrecognized gets an honest not-confirmed/blocked notice, no link.
  * - A "not generated / blocked" notice is produced only when the reported
  *   product status, or a terminal job status, actually indicates it. An
  *   in-progress or unknown job with no product yet says nothing.
@@ -26,7 +31,7 @@
 import {
   availabilityLabel,
   isProductId,
-  isProductNotOpenable,
+  isProductOpenable,
   releaseAuthorizedFrom,
   releaseLabel,
 } from "./productOpen";
@@ -45,10 +50,12 @@ export type ProductReadback = {
   /** Honest absent-state notice, only when status indicates it. */
   absentLabel: string | null;
   /**
-   * True only when a productId exists AND neither reported status nor
-   * availability is BLOCKED/UNAVAILABLE/FAILED/WITHDRAWN/NOT_GENERATED.
-   * A BLOCKED Stage 22 row still carries productId+productUrl upstream;
-   * presence of an id never makes it openable.
+   * True only when a productId exists AND the reported status is
+   * explicitly PASSED AND the reported availability is explicitly
+   * GENERATED_VERIFIED_LOCAL/HOSTED/RELEASED. Absent/UNKNOWN/
+   * NOT_AVAILABLE/BLOCKED/FAILED/unrecognized in either field is not
+   * openable. A BLOCKED Stage 22 row still carries productId+productUrl
+   * upstream; presence of an id never makes it openable.
    */
   openable: boolean;
 };
@@ -57,7 +64,7 @@ const SHA256 = /^[a-f0-9]{64}$/i;
 const PRODUCT_PATH = /^\/products\/([A-Za-z0-9][A-Za-z0-9_-]{2,127})$/;
 
 const NOT_GENERATED_STATES = new Set(["NOT_GENERATED", "NOT_CREATED", "NONE"]);
-const BLOCKED_STATES = new Set(["BLOCKED", "UNAVAILABLE", "FAILED", "WITHDRAWN"]);
+const BLOCKED_STATES = new Set(["BLOCKED", "UNAVAILABLE", "NOT_AVAILABLE", "FAILED", "WITHDRAWN"]);
 const TERMINAL_JOB_STATES = new Set([
   "FAILED",
   "BLOCKED",
@@ -126,7 +133,10 @@ function labelForAvailability(availability: string): string {
     case "NOT_CREATED":
       return "Not generated";
     case "UNAVAILABLE":
-      return "Unavailable";
+    case "NOT_AVAILABLE":
+      return "Not available";
+    case "UNKNOWN":
+      return "Availability not confirmed";
     case "FAILED":
       return "Generation failed";
     case "WITHDRAWN":
@@ -150,7 +160,14 @@ function absentLabelFor(
   }
   const blocked = normalized.find(state => BLOCKED_STATES.has(state));
   if (blocked) {
-    return `Product ${blocked.toLowerCase()} — no product can be opened for this job.`;
+    return blocked === "NOT_AVAILABLE"
+      ? "Product not available — no product can be opened for this job."
+      : `Product ${blocked.toLowerCase()} — no product can be opened for this job.`;
+  }
+  if (hasProductRecord) {
+    // A product record exists but its status/availability was absent,
+    // UNKNOWN, or unrecognized: fail closed without claiming it blocked.
+    return "Product not confirmed openable — its generated status/availability was not confirmed, so no product can be opened for this job.";
   }
   const jobState = typeof jobStatus === "string" ? jobStatus.trim().toUpperCase() : "";
   if (TERMINAL_JOB_STATES.has(jobState)) {
@@ -177,8 +194,9 @@ export function parseProductReadback(
   const productId = reportedId && isProductId(reportedId)
     ? reportedId
     : productIdFromUrl(productUrl);
-  // Status and availability are checked independently: a BLOCKED in either
-  // one makes the product not openable, even if the other looks generated.
+  // Status and availability are checked independently and fail closed:
+  // BOTH must explicitly report the generated/passed + available pair
+  // Full-Build emits; a good value in one never rescues the other.
   const productStatus = firstString(sources, ["productStatus", "product_status"]) ?? (() => {
     // `status` is only a product status inside the nested product object;
     // a top-level status belongs to the job/record, never to the product.
@@ -193,14 +211,14 @@ export function parseProductReadback(
     "product_availability",
     "availability",
   ]);
-  const availability = productStatus ?? productAvailability;
+  const availability = productAvailability ?? productStatus;
   // Deterministic blocked-record ids (prod-blocked-<digest>) are never
   // openable, even if a payload omits the status fields.
   const blockedRecordId = productId?.startsWith("prod-blocked-") ?? false;
   const openable =
     productId !== null &&
     !blockedRecordId &&
-    !isProductNotOpenable(productStatus, productAvailability);
+    isProductOpenable(productStatus, productAvailability);
   const productPath = openable ? validatedProductPath(productUrl, productId) : null;
 
   const releaseValue = firstPresent(sources, [

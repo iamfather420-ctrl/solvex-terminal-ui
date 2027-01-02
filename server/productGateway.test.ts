@@ -16,6 +16,7 @@ function manifest(overrides: Record<string, unknown> = {}) {
     tenantId: "tenant-a",
     title: "Clinic scheduler",
     productType: "web_app",
+    status: "PASSED",
     availability: "GENERATED_VERIFIED_LOCAL",
     releaseAuthorization: false,
     artifactSha256: SHA,
@@ -194,7 +195,7 @@ describe("product gateway authorized flow (mocked contract)", () => {
 });
 
 describe("product gateway blocked products (mocked contract)", () => {
-  it.each(["BLOCKED", "UNAVAILABLE", "FAILED", "WITHDRAWN", "NOT_GENERATED"])(
+  it.each(["BLOCKED", "UNAVAILABLE", "NOT_AVAILABLE", "FAILED", "WITHDRAWN", "NOT_GENERATED", "UNKNOWN"])(
     "%s manifest: open/download refused 409 PRODUCT_BLOCKED before fetching bytes",
     async state => {
       for (const action of ["open", "download"]) {
@@ -213,7 +214,10 @@ describe("product gateway blocked products (mocked contract)", () => {
   it("blocked availability wins over a passed status, and vice versa", async () => {
     for (const overrides of [
       { status: "PASSED", availability: "BLOCKED" },
-      { status: "BLOCKED", availability: "GENERATED" },
+      { status: "BLOCKED", availability: "GENERATED_VERIFIED_LOCAL" },
+      // Real BLOCKED pair Full-Build emits.
+      { status: "BLOCKED", availability: "NOT_AVAILABLE" },
+      { status: "FAILED", availability: "NOT_AVAILABLE" },
     ]) {
       const fetchImpl = mockFetch({ manifestBody: manifest(overrides) });
       const stub = await run(`/api/products/${PRODUCT_ID}/open`, fetchImpl);
@@ -221,6 +225,29 @@ describe("product gateway blocked products (mocked contract)", () => {
       expect(fetchImpl.mock.calls.map(c => (c[0] as URL).pathname)).not.toContain(
         `/api/enterprise/products/${PRODUCT_ID}/open`,
       );
+    }
+  });
+
+  it("absent/UNKNOWN status or availability fails closed 409, bytes never fetched", async () => {
+    const { status: _s, availability: _a, ...noPair } = manifest();
+    for (const manifestBody of [
+      noPair,
+      manifest({ status: "UNKNOWN", availability: "UNKNOWN" }),
+      manifest({ status: "PASSED", availability: "NOT_AVAILABLE" }),
+      manifest({ status: "PASSED", availability: undefined }),
+      manifest({ status: undefined, availability: "GENERATED_VERIFIED_LOCAL" }),
+    ]) {
+      for (const action of ["open", "download"]) {
+        const fetchImpl = mockFetch({ manifestBody });
+        const stub = await run(`/api/products/${PRODUCT_ID}/${action}`, fetchImpl);
+        expect(stub.status).toBe(409);
+        expect(stub.body).toContain("PRODUCT_BLOCKED");
+        expect(fetchImpl.mock.calls.map(c => (c[0] as URL).pathname)).not.toContain(
+          `/api/enterprise/products/${PRODUCT_ID}/${action}`,
+        );
+      }
+      const stub = await run(`/api/products/${PRODUCT_ID}`, mockFetch({ manifestBody }));
+      expect(JSON.parse(stub.body).openable).toBe(false);
     }
   });
 
