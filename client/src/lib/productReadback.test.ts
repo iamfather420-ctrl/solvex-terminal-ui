@@ -14,7 +14,8 @@ describe("Stage 22 product readback parsing", () => {
     const readback = parseProductReadback({
       productId: PRODUCT,
       productUrl: `/products/${PRODUCT}`,
-      productStatus: "GENERATED_VERIFIED_LOCAL",
+      productStatus: "PASSED",
+      productAvailability: "GENERATED_VERIFIED_LOCAL",
       releaseAuthorization: false,
       artifactSha256: SHA.toUpperCase(),
     });
@@ -32,7 +33,8 @@ describe("Stage 22 product readback parsing", () => {
       job: { status: "COMPLETED" },
       product: {
         productId: PRODUCT,
-        availability: "PUBLISHED",
+        status: "PASSED",
+        availability: "RELEASED",
         releaseAuthorization: "RELEASE_AUTHORIZED",
         artifactSha256: SHA,
       },
@@ -53,16 +55,26 @@ describe("Stage 22 product readback parsing", () => {
       `/products\\${PRODUCT}`,
       "/workspace",
     ]) {
-      expect(parseProductReadback({ productId: PRODUCT, productUrl }).productPath)
-        .toBe(`/products/${PRODUCT}`);
+      expect(parseProductReadback({
+        productId: PRODUCT,
+        productUrl,
+        productStatus: "PASSED",
+        productAvailability: "GENERATED_VERIFIED_LOCAL",
+      }).productPath).toBe(`/products/${PRODUCT}`);
+      // Without an explicitly passed+available pair there is no link at all.
+      expect(parseProductReadback({ productId: PRODUCT, productUrl }).productPath).toBeNull();
     }
     expect(validatedProductPath("https://evil.example/", null)).toBeNull();
     expect(validatedProductPath(`/products/${PRODUCT}`, "not a product id!")).toBeNull();
   });
 
   it("recovers the productId only from an exact same-origin product path", () => {
-    expect(parseProductReadback({ productUrl: `/products/${PRODUCT}` }).productPath)
-      .toBe(`/products/${PRODUCT}`);
+    const recovered = parseProductReadback({ productUrl: `/products/${PRODUCT}` });
+    expect(recovered.productId).toBe(PRODUCT);
+    // An id recovered from a URL alone is not confirmed openable.
+    expect(recovered.openable).toBe(false);
+    expect(recovered.productPath).toBeNull();
+    expect(recovered.absentLabel).toContain("not confirmed openable");
     expect(parseProductReadback({ productUrl: "https://evil.example/products/" + PRODUCT }).productId)
       .toBeNull();
     expect(parseProductReadback({ productUrl: `/products/${PRODUCT}/open` }).productId).toBeNull();
@@ -115,12 +127,12 @@ describe("Stage 22 product readback parsing", () => {
   });
 
   it("never links BLOCKED/UNAVAILABLE/FAILED/WITHDRAWN/NOT_GENERATED products", () => {
-    for (const state of ["BLOCKED", "UNAVAILABLE", "FAILED", "WITHDRAWN", "NOT_GENERATED"]) {
+    for (const state of ["BLOCKED", "UNAVAILABLE", "NOT_AVAILABLE", "FAILED", "WITHDRAWN", "NOT_GENERATED"]) {
       for (const payload of [
         { productId: PRODUCT, productUrl: `/products/${PRODUCT}`, productStatus: state },
         // Blocked availability wins even when status looks passed/generated.
         { productId: PRODUCT, productStatus: "PASSED", productAvailability: state },
-        { productId: PRODUCT, productStatus: state, productAvailability: "GENERATED" },
+        { productId: PRODUCT, productStatus: state, productAvailability: "GENERATED_VERIFIED_LOCAL" },
       ]) {
         const readback = parseProductReadback(payload);
         expect(readback.openable).toBe(false);
@@ -143,17 +155,53 @@ describe("Stage 22 product readback parsing", () => {
       .toBe(false);
   });
 
-  it("still links PASSED/GENERATED products", () => {
-    for (const payload of [
-      { productId: PRODUCT, productStatus: "PASSED", productAvailability: "GENERATED" },
-      { productId: PRODUCT, productStatus: "GENERATED_VERIFIED_LOCAL" },
-      { productId: PRODUCT, productAvailability: "PUBLISHED" },
-    ]) {
-      const readback = parseProductReadback(payload);
+  it("links only explicitly PASSED + available products (Full-Build emitted values)", () => {
+    for (const productAvailability of ["GENERATED_VERIFIED_LOCAL", "HOSTED", "RELEASED"]) {
+      const readback = parseProductReadback({
+        productId: PRODUCT,
+        productStatus: "PASSED",
+        productAvailability,
+      });
       expect(readback.openable).toBe(true);
       expect(readback.productPath).toBe(`/products/${PRODUCT}`);
       expect(readback.absentLabel).toBeNull();
     }
+  });
+
+  it("fails closed when status/availability is absent, UNKNOWN, or unrecognized", () => {
+    for (const payload of [
+      // Product id present, neither field reported (the old fail-open).
+      { productId: PRODUCT, productUrl: `/products/${PRODUCT}` },
+      { productId: PRODUCT, productStatus: "UNKNOWN", productAvailability: "UNKNOWN" },
+      { productId: PRODUCT, productStatus: "PASSED" },
+      { productId: PRODUCT, productAvailability: "GENERATED_VERIFIED_LOCAL" },
+      { productId: PRODUCT, productStatus: "PASSED", productAvailability: "UNKNOWN" },
+      { productId: PRODUCT, productStatus: "UNKNOWN", productAvailability: "GENERATED_VERIFIED_LOCAL" },
+      { productId: PRODUCT, productStatus: "PASSED", productAvailability: "NOT_AVAILABLE" },
+      // Real BLOCKED/FAILED pair Full-Build emits.
+      { productId: PRODUCT, productStatus: "BLOCKED", productAvailability: "NOT_AVAILABLE" },
+      { productId: PRODUCT, productStatus: "FAILED", productAvailability: "NOT_AVAILABLE" },
+      // Values Full-Build never emits are not an openable confirmation.
+      { productId: PRODUCT, productStatus: "GENERATED", productAvailability: "GENERATED" },
+      { productId: PRODUCT, productStatus: "GENERATED_VERIFIED_LOCAL" },
+      { productId: PRODUCT, productAvailability: "PUBLISHED" },
+      { productId: PRODUCT, productStatus: "PROBABLY_FINE", productAvailability: "GENERATED_VERIFIED_LOCAL" },
+    ]) {
+      const readback = parseProductReadback(payload);
+      expect(readback.openable).toBe(false);
+      expect(readback.productPath).toBeNull();
+      expect(readback.productId).toBe(PRODUCT);
+      expect(readback.absentLabel).toBeTruthy();
+    }
+    // Absent/UNKNOWN is labelled not-confirmed, not dressed up as blocked.
+    expect(parseProductReadback({ productId: PRODUCT }).absentLabel)
+      .toContain("not confirmed openable");
+    expect(parseProductReadback({
+      productId: PRODUCT, productStatus: "BLOCKED", productAvailability: "NOT_AVAILABLE",
+    }).absentLabel).toContain("blocked");
+    expect(parseProductReadback({
+      productId: PRODUCT, productStatus: "PASSED", productAvailability: "NOT_AVAILABLE",
+    }).absentLabel).toContain("not available");
   });
 
   it("does not mistake the job status for a product status", () => {
@@ -178,7 +226,13 @@ describe("Stage 22 product readback parsing", () => {
   it("merges readback fields reported alongside the job onto the job", () => {
     const job = withProductReadbackFields(
       { id: "job-1", status: "COMPLETED" },
-      { productId: PRODUCT, productUrl: `/products/${PRODUCT}`, artifactSha256: SHA },
+      {
+        productId: PRODUCT,
+        productUrl: `/products/${PRODUCT}`,
+        productStatus: "PASSED",
+        productAvailability: "GENERATED_VERIFIED_LOCAL",
+        artifactSha256: SHA,
+      },
     );
     expect(parseProductReadback(job).productPath).toBe(`/products/${PRODUCT}`);
     // Fields already on the job are not overwritten by the envelope.

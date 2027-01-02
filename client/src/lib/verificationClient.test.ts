@@ -217,7 +217,8 @@ describe("terminal verification client", () => {
   it("exposes the Stage 22 product link from readback fields when a product exists", () => {
     const record = parseTerminalVerification(verificationPayload({
       productUrl: "/products/11111111-1111-4111-8111-111111111111",
-      productStatus: "GENERATED_VERIFIED_LOCAL",
+      productStatus: "PASSED",
+      productAvailability: "GENERATED_VERIFIED_LOCAL",
       releaseAuthorization: false,
     })) as TerminalVerificationRecord;
     expect(record.product.productPath).toBe("/products/11111111-1111-4111-8111-111111111111");
@@ -230,8 +231,17 @@ describe("terminal verification client", () => {
   it("rejects an off-origin productUrl and reports honest absence for a failed job", () => {
     const redirected = parseTerminalVerification(verificationPayload({
       productUrl: "https://evil.example/products/11111111-1111-4111-8111-111111111111",
+      productStatus: "PASSED",
+      productAvailability: "GENERATED_VERIFIED_LOCAL",
     })) as TerminalVerificationRecord;
     expect(redirected.product.productPath).toBe("/products/11111111-1111-4111-8111-111111111111");
+    // Same id with no confirmed status/availability: no link (fail-closed).
+    const unconfirmed = parseTerminalVerification(verificationPayload({
+      productUrl: "/products/11111111-1111-4111-8111-111111111111",
+    })) as TerminalVerificationRecord;
+    expect(unconfirmed.product.openable).toBe(false);
+    expect(unconfirmed.product.productPath).toBeNull();
+    expect(unconfirmed.product.absentLabel).toContain("not confirmed openable");
 
     const absent = parseTerminalVerification(verificationPayload({
       productId: null,
