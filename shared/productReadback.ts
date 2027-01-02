@@ -23,7 +23,13 @@
  *   and its tenant-checked gateway.
  */
 
-import { availabilityLabel, isProductId, releaseAuthorizedFrom, releaseLabel } from "./productOpen";
+import {
+  availabilityLabel,
+  isProductId,
+  isProductNotOpenable,
+  releaseAuthorizedFrom,
+  releaseLabel,
+} from "./productOpen";
 
 export type ProductReadback = {
   productId: string | null;
@@ -38,6 +44,13 @@ export type ProductReadback = {
   artifactSha256: string | null;
   /** Honest absent-state notice, only when status indicates it. */
   absentLabel: string | null;
+  /**
+   * True only when a productId exists AND neither reported status nor
+   * availability is BLOCKED/UNAVAILABLE/FAILED/WITHDRAWN/NOT_GENERATED.
+   * A BLOCKED Stage 22 row still carries productId+productUrl upstream;
+   * presence of an id never makes it openable.
+   */
+  openable: boolean;
 };
 
 const SHA256 = /^[a-f0-9]{64}$/i;
@@ -123,13 +136,21 @@ function labelForAvailability(availability: string): string {
   }
 }
 
-function absentLabelFor(availability: string | null, jobStatus: string | null | undefined): string | null {
-  const productState = availability?.trim().toUpperCase() ?? "";
-  if (NOT_GENERATED_STATES.has(productState)) {
-    return "Product not generated — no product is recorded for this job.";
+function absentLabelFor(
+  states: Array<string | null>,
+  jobStatus: string | null | undefined,
+  hasProductRecord = false,
+): string | null {
+  const normalized = states.map(state => state?.trim().toUpperCase() ?? "");
+  const notGenerated = normalized.find(state => NOT_GENERATED_STATES.has(state));
+  if (notGenerated) {
+    return hasProductRecord
+      ? "Product not generated — a product record exists for this job, but there is no product to open."
+      : "Product not generated — no product is recorded for this job.";
   }
-  if (BLOCKED_STATES.has(productState)) {
-    return `Product ${productState.toLowerCase()} — no product can be opened for this job.`;
+  const blocked = normalized.find(state => BLOCKED_STATES.has(state));
+  if (blocked) {
+    return `Product ${blocked.toLowerCase()} — no product can be opened for this job.`;
   }
   const jobState = typeof jobStatus === "string" ? jobStatus.trim().toUpperCase() : "";
   if (TERMINAL_JOB_STATES.has(jobState)) {
@@ -156,15 +177,9 @@ export function parseProductReadback(
   const productId = reportedId && isProductId(reportedId)
     ? reportedId
     : productIdFromUrl(productUrl);
-  const productPath = validatedProductPath(productUrl, productId);
-
-  const availability = firstString(sources, [
-    "productStatus",
-    "product_status",
-    "productAvailability",
-    "product_availability",
-    "availability",
-  ]) ?? (() => {
+  // Status and availability are checked independently: a BLOCKED in either
+  // one makes the product not openable, even if the other looks generated.
+  const productStatus = firstString(sources, ["productStatus", "product_status"]) ?? (() => {
     // `status` is only a product status inside the nested product object;
     // a top-level status belongs to the job/record, never to the product.
     for (const root of roots) {
@@ -173,6 +188,20 @@ export function parseProductReadback(
     }
     return null;
   })();
+  const productAvailability = firstString(sources, [
+    "productAvailability",
+    "product_availability",
+    "availability",
+  ]);
+  const availability = productStatus ?? productAvailability;
+  // Deterministic blocked-record ids (prod-blocked-<digest>) are never
+  // openable, even if a payload omits the status fields.
+  const blockedRecordId = productId?.startsWith("prod-blocked-") ?? false;
+  const openable =
+    productId !== null &&
+    !blockedRecordId &&
+    !isProductNotOpenable(productStatus, productAvailability);
+  const productPath = openable ? validatedProductPath(productUrl, productId) : null;
 
   const releaseValue = firstPresent(sources, [
     "releaseAuthorization",
@@ -195,7 +224,16 @@ export function parseProductReadback(
     releaseAuthorized,
     releaseLabel: releaseAuthorized === null ? null : releaseLabel(releaseAuthorized),
     artifactSha256,
-    absentLabel: productId ? null : absentLabelFor(availability, options.jobStatus),
+    absentLabel: openable
+      ? null
+      : absentLabelFor(
+          blockedRecordId && !productStatus && !productAvailability
+            ? ["BLOCKED"]
+            : [productStatus, productAvailability],
+          options.jobStatus,
+          productId !== null,
+        ),
+    openable,
   };
 }
 

@@ -47,6 +47,8 @@ function mockFetch(opts: {
   manifestBody?: unknown;
   manifestStatus?: number;
   openBody?: string;
+  verifyBody?: unknown;
+  verifyStatus?: number;
 }) {
   return vi.fn(async (url: URL) => {
     if (url.pathname === "/api/auth/tenant-session") {
@@ -71,6 +73,21 @@ function mockFetch(opts: {
         status: 200,
         headers: { "content-type": "text/html" },
       });
+    }
+    if (url.pathname === `/api/enterprise/products/${PRODUCT_ID}/verify-artifact`) {
+      return new Response(
+        JSON.stringify(
+          opts.verifyBody ?? {
+            state: "STAGE22_ARTIFACT_VERIFICATION",
+            verification: "MATCH",
+            productId: PRODUCT_ID,
+            expectedBundleSha256: SHA,
+            actualBundleSha256: SHA,
+            reason: "BUNDLE_AND_ARTIFACT_DIGESTS_MATCH",
+          },
+        ),
+        { status: opts.verifyStatus ?? 200, headers: { "content-type": "application/json" } },
+      );
     }
     if (url.pathname === `/api/enterprise/products/${PRODUCT_ID}/download`) {
       return new Response("artifact-bytes", {
@@ -100,6 +117,7 @@ describe("product gateway routing", () => {
     expect(parseProductRoute(`/api/products/${PRODUCT_ID}`)).toEqual({ productId: PRODUCT_ID, action: "manifest" });
     expect(parseProductRoute(`/api/products/${PRODUCT_ID}/open`)).toEqual({ productId: PRODUCT_ID, action: "open" });
     expect(parseProductRoute(`/api/products/${PRODUCT_ID}/download`)).toEqual({ productId: PRODUCT_ID, action: "download" });
+    expect(parseProductRoute(`/api/products/${PRODUCT_ID}/verify-artifact`)).toEqual({ productId: PRODUCT_ID, action: "verify-artifact" });
     expect(parseProductRoute("/api/products/../open")).toBeNull();
     expect(parseProductRoute("/api/products/x")).toBeNull();
     expect(parseProductRoute(`/api/products/${PRODUCT_ID}/delete`)).toBeNull();
@@ -172,5 +190,101 @@ describe("product gateway authorized flow (mocked contract)", () => {
     expect(stub.status).toBe(200);
     expect(stub.body).toBe("artifact-bytes");
     expect(stub.headers.get("content-disposition")).toContain("attachment");
+  });
+});
+
+describe("product gateway blocked products (mocked contract)", () => {
+  it.each(["BLOCKED", "UNAVAILABLE", "FAILED", "WITHDRAWN", "NOT_GENERATED"])(
+    "%s manifest: open/download refused 409 PRODUCT_BLOCKED before fetching bytes",
+    async state => {
+      for (const action of ["open", "download"]) {
+        const fetchImpl = mockFetch({
+          manifestBody: manifest({ status: state, availability: state }),
+        });
+        const stub = await run(`/api/products/${PRODUCT_ID}/${action}`, fetchImpl);
+        expect(stub.status).toBe(409);
+        expect(stub.body).toContain("PRODUCT_BLOCKED");
+        const paths = fetchImpl.mock.calls.map(c => (c[0] as URL).pathname);
+        expect(paths).not.toContain(`/api/enterprise/products/${PRODUCT_ID}/${action}`);
+      }
+    },
+  );
+
+  it("blocked availability wins over a passed status, and vice versa", async () => {
+    for (const overrides of [
+      { status: "PASSED", availability: "BLOCKED" },
+      { status: "BLOCKED", availability: "GENERATED" },
+    ]) {
+      const fetchImpl = mockFetch({ manifestBody: manifest(overrides) });
+      const stub = await run(`/api/products/${PRODUCT_ID}/open`, fetchImpl);
+      expect(stub.status).toBe(409);
+      expect(fetchImpl.mock.calls.map(c => (c[0] as URL).pathname)).not.toContain(
+        `/api/enterprise/products/${PRODUCT_ID}/open`,
+      );
+    }
+  });
+
+  it("blocked manifest route still returns the honestly labelled manifest", async () => {
+    const stub = await run(
+      `/api/products/${PRODUCT_ID}`,
+      mockFetch({ manifestBody: manifest({ status: "BLOCKED", availability: "BLOCKED" }) }),
+    );
+    expect(stub.status).toBe(200);
+    const body = JSON.parse(stub.body);
+    expect(body.openable).toBe(false);
+    expect(body.status).toBe("BLOCKED");
+    expect(body.availabilityLabel).toBe("Blocked");
+    expect(body.verifyUrl).toBe(`/api/products/${PRODUCT_ID}/verify-artifact`);
+  });
+});
+
+describe("product gateway verify-artifact (mocked contract)", () => {
+  it.each(["MATCH", "MISMATCH", "BLOCKED"])(
+    "passes %s through labelled, never upgraded",
+    async verification => {
+      const stub = await run(
+        `/api/products/${PRODUCT_ID}/verify-artifact`,
+        mockFetch({
+          verifyBody: {
+            state: "STAGE22_ARTIFACT_VERIFICATION",
+            verification,
+            productId: PRODUCT_ID,
+            reason: "TEST_REASON",
+          },
+        }),
+      );
+      expect(stub.status).toBe(200);
+      const body = JSON.parse(stub.body);
+      expect(body.verification).toBe(verification);
+      expect(body.verificationLabel).toContain(verification);
+      expect(body.reason).toBe("TEST_REASON");
+    },
+  );
+
+  it("tenant mismatch is refused before verify-artifact is fetched", async () => {
+    const fetchImpl = mockFetch({ sessionTenant: "tenant-b" });
+    const stub = await run(`/api/products/${PRODUCT_ID}/verify-artifact`, fetchImpl);
+    expect(stub.status).toBe(403);
+    expect(stub.body).toContain("PRODUCT_TENANT_MISMATCH");
+    expect(fetchImpl.mock.calls.map(c => (c[0] as URL).pathname)).not.toContain(
+      `/api/enterprise/products/${PRODUCT_ID}/verify-artifact`,
+    );
+  });
+
+  it("unrecognized verification payload fails closed, never MATCH", async () => {
+    const stub = await run(
+      `/api/products/${PRODUCT_ID}/verify-artifact`,
+      mockFetch({ verifyBody: { verification: "PROBABLY_FINE", productId: PRODUCT_ID } }),
+    );
+    expect(stub.status).toBe(502);
+    expect(stub.body).not.toContain("MATCH");
+  });
+
+  it("verification for a different product fails closed", async () => {
+    const stub = await run(
+      `/api/products/${PRODUCT_ID}/verify-artifact`,
+      mockFetch({ verifyBody: { verification: "MATCH", productId: "prod-other-123456" } }),
+    );
+    expect(stub.status).toBe(502);
   });
 });
