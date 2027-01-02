@@ -1,5 +1,9 @@
 import type { Request, Response } from "express";
-import { isProductId, normalizeProductManifest } from "../shared/productOpen.js";
+import {
+  isProductId,
+  normalizeArtifactVerification,
+  normalizeProductManifest,
+} from "../shared/productOpen.js";
 
 /**
  * Authenticated Stage 22 product-open gateway (Render terminal server).
@@ -10,6 +14,7 @@ import { isProductId, normalizeProductManifest } from "../shared/productOpen.js"
  *   GET /api/enterprise/products/:productId           manifest (normalized, labelled)
  *   GET /api/enterprise/products/:productId/open      generated product, full-screen iframe
  *   GET /api/enterprise/products/:productId/download  artifact attachment
+ *   GET /api/products/:productId/verify-artifact      MATCH/MISMATCH/BLOCKED
  * proxied to the pinned Kinetic host (Full-Build contract, see
  * shared/productOpen.ts). No Vercel route is added: Render is production.
  *
@@ -21,7 +26,13 @@ import { isProductId, normalizeProductManifest } from "../shared/productOpen.js"
  *   4. manifest fetched from Kinetic with the same credentials; a manifest
  *      without tenantId, for a different product, or for a different tenant
  *      than the session is refused (403/502) before open/download is fetched,
- *   5. only then is /open or /download proxied.
+ *   5. a manifest whose status/availability is BLOCKED/UNAVAILABLE/FAILED/
+ *      WITHDRAWN/NOT_GENERATED is refused for open/download with
+ *      409 PRODUCT_BLOCKED before any product bytes are fetched (a BLOCKED
+ *      Stage 22 record still carries a productId — presence is not
+ *      openability); the manifest and verify-artifact routes still return
+ *      their honestly labelled results,
+ *   6. only then is /open or /download proxied.
  * Full-Build must independently tenant-check all three upstream routes; this
  * gateway is defense in depth, not a substitute for that check.
  */
@@ -30,10 +41,13 @@ const KINETIC_HOST = "solvex-kinetic-120-clone.onrender.com";
 const PUBLIC_HOSTS = new Set(["uarefake.space", "www.uarefake.space"]);
 const LOCAL_HOSTS = new Set(["localhost", "127.0.0.1", "[::1]"]);
 
-export type ProductRoute = { productId: string; action: "manifest" | "open" | "download" };
+export type ProductRoute = {
+  productId: string;
+  action: "manifest" | "open" | "download" | "verify-artifact";
+};
 
 export function parseProductRoute(pathname: string): ProductRoute | null {
-  const match = /^\/api\/products\/([^/]+)(?:\/(open|download))?\/?$/.exec(pathname);
+  const match = /^\/api\/products\/([^/]+)(?:\/(open|download|verify-artifact))?\/?$/.exec(pathname);
   if (!match) return null;
   let productId: string;
   try {
@@ -42,7 +56,10 @@ export function parseProductRoute(pathname: string): ProductRoute | null {
     return null;
   }
   if (!isProductId(productId)) return null;
-  return { productId, action: (match[2] as "open" | "download" | undefined) ?? "manifest" };
+  return {
+    productId,
+    action: (match[2] as "open" | "download" | "verify-artifact" | undefined) ?? "manifest",
+  };
 }
 
 export function isProductGatewayHost(hostHeader: string | undefined): boolean {
@@ -81,8 +98,8 @@ export type ProductGatewayOptions = {
 export function createProductGatewayHandler(options: ProductGatewayOptions = {}) {
   const fetchImpl = options.fetchImpl ?? fetch;
   return async function productGateway(req: Request, res: Response): Promise<void> {
-    const fail = (status: number, state: string) => {
-      res.status(status).set("Cache-Control", "no-store").json({ state });
+    const fail = (status: number, state: string, extra: Record<string, unknown> = {}) => {
+      res.status(status).set("Cache-Control", "no-store").json({ state, ...extra });
     };
     if (!isProductGatewayHost(req.headers.host)) return fail(400, "UNTRUSTED_PUBLIC_HOST");
     const method = req.method.toUpperCase();
@@ -148,6 +165,43 @@ export function createProductGatewayHandler(options: ProductGatewayOptions = {})
         res.status(200).set("Cache-Control", "no-store").set("x-solvex-gateway", "product-open");
         if (method === "HEAD") return void res.end();
         return void res.json(manifest);
+      }
+
+      if (route.action === "verify-artifact") {
+        // Same session + manifest tenant-binding checks above already passed.
+        // MATCH/MISMATCH/BLOCKED is passed through exactly as reported and
+        // never upgraded; an unrecognized payload fails closed.
+        const verifyRes = await upstream(
+          `/api/enterprise/products/${encodeURIComponent(route.productId)}/verify-artifact`,
+          "application/json",
+        );
+        if (verifyRes.status === 401 || verifyRes.status === 403) {
+          return fail(403, "PRODUCT_ACCESS_DENIED");
+        }
+        if (verifyRes.status === 404) return fail(404, "PRODUCT_NOT_FOUND");
+        const verification = normalizeArtifactVerification(
+          await verifyRes.json().catch(() => null),
+          route.productId,
+        );
+        if (!verification) return fail(502, "PRODUCT_VERIFICATION_UNAVAILABLE");
+        res.status(200).set("Cache-Control", "no-store").set("x-solvex-gateway", "product-open");
+        if (method === "HEAD") return void res.end();
+        return void res.json({
+          state: "STAGE22_ARTIFACT_VERIFICATION",
+          ...verification,
+          productStatus: manifest.status,
+          productAvailability: manifest.availability,
+        });
+      }
+
+      if (!manifest.openable) {
+        // Blocked/unavailable/failed/withdrawn/not-generated: refuse before
+        // fetching any product bytes upstream.
+        return fail(409, "PRODUCT_BLOCKED", {
+          productId: manifest.productId,
+          productStatus: manifest.status,
+          productAvailability: manifest.availability,
+        });
       }
 
       // 3) Open / download bytes, only after the checks above pass.

@@ -1,7 +1,13 @@
 import { useEffect, useRef, useState } from "react";
 import { Download, ExternalLink, FileCheck2, LockKeyhole, Maximize2 } from "lucide-react";
 import { startLogin } from "@/const";
-import { isProductId, normalizeProductManifest, type ProductManifest } from "@shared/productOpen";
+import {
+  isProductId,
+  normalizeArtifactVerification,
+  normalizeProductManifest,
+  type ArtifactVerification,
+  type ProductManifest,
+} from "@shared/productOpen";
 
 /**
  * Authenticated Stage 22 product-open page: /products/:productId
@@ -12,10 +18,17 @@ import { isProductId, normalizeProductManifest, type ProductManifest } from "@sh
  * renders no iframe until the gateway has authorized the manifest, and it
  * labels availability/release exactly as the manifest states — a
  * GENERATED_VERIFIED_LOCAL, non-release-authorized product is never shown
- * as published.
+ * as published. A BLOCKED/UNAVAILABLE/FAILED/WITHDRAWN/NOT_GENERATED
+ * manifest renders an honest blocked notice with no iframe and no
+ * open/download links (a blocked record still carries a productId;
+ * presence is not openability). Artifact verification
+ * (MATCH/MISMATCH/BLOCKED) is fetched through the same gateway and shown
+ * exactly as reported, never upgraded.
  */
 export default function ProductOpen({ productId }: { productId: string }) {
   const [manifest, setManifest] = useState<ProductManifest | null>(null);
+  const [verification, setVerification] = useState<ArtifactVerification | null>(null);
+  const [verificationError, setVerificationError] = useState("");
   const [error, setError] = useState("");
   const [needsSignIn, setNeedsSignIn] = useState(false);
   const [loading, setLoading] = useState(true);
@@ -45,6 +58,27 @@ export default function ProductOpen({ productId }: { productId: string }) {
         const parsed = normalizeProductManifest(await response.json(), productId);
         if (!parsed) throw new Error("The product manifest could not be verified.");
         if (active) setManifest(parsed);
+        // Artifact verification through the same tenant-checked gateway.
+        // Failure to verify is labelled as such; it never blocks or
+        // upgrades the manifest's own availability/release labels.
+        try {
+          const verifyResponse = await fetch(parsed.verifyUrl, {
+            credentials: "include",
+            cache: "no-store",
+            headers: { accept: "application/json" },
+          });
+          const verified = verifyResponse.ok
+            ? normalizeArtifactVerification(await verifyResponse.json(), productId)
+            : null;
+          if (active) {
+            if (verified) setVerification(verified);
+            else setVerificationError("Artifact verification: BLOCKED — verification result unavailable.");
+          }
+        } catch {
+          if (active) {
+            setVerificationError("Artifact verification: BLOCKED — verification result unavailable.");
+          }
+        }
       } catch (err) {
         if (active) setError(err instanceof Error ? err.message : "Product could not be opened.");
       } finally {
@@ -72,7 +106,7 @@ export default function ProductOpen({ productId }: { productId: string }) {
             </div>
           )}
         </div>
-        {manifest && (
+        {manifest && manifest.openable && (
           <>
             <a href={manifest.problemUrl} style={{ color: "inherit", fontSize: 13 }}>
               Original problem{manifest.problemTitle ? `: ${manifest.problemTitle}` : ""}
@@ -97,6 +131,20 @@ export default function ProductOpen({ productId }: { productId: string }) {
           <span style={{ wordBreak: "break-all" }}>Artifact SHA-256: {manifest.artifactSha256 ?? "not provided"}</span>
           <span style={{ wordBreak: "break-all" }}>Evidence SHA-256: {manifest.evidenceSha256 ?? "not provided"}</span>
           {manifest.problemId && <span>Problem: {manifest.problemId}</span>}
+          <span>Status: {manifest.status}</span>
+        </div>
+      )}
+
+      {manifest && (verification || verificationError) && (
+        <div role="status" style={{ padding: "8px 16px", fontSize: 12, borderBottom: "1px solid #141c2c" }}>
+          {verification ? (
+            <>
+              <span>{verification.verificationLabel}</span>
+              {verification.reason && <span> · Reason: {verification.reason}</span>}
+            </>
+          ) : (
+            <span>{verificationError}</span>
+          )}
         </div>
       )}
 
@@ -111,7 +159,20 @@ export default function ProductOpen({ productId }: { productId: string }) {
           </div>
         )}
         {!loading && error && <p role="alert" style={{ margin: "auto" }}>{error}</p>}
-        {manifest && (
+        {manifest && !manifest.openable && (
+          <div role="status" style={{ margin: "auto", textAlign: "center", maxWidth: 560, padding: 16 }}>
+            <p style={{ fontWeight: 600 }}>This product is {manifest.availabilityLabel.toLowerCase()} — there is no product to open.</p>
+            <p style={{ fontSize: 13, opacity: 0.85 }}>
+              Product record {manifest.productId} exists (status: {manifest.status},
+              availability: {manifest.availability}), but no generated product is available
+              to open or download for this job.
+            </p>
+            <p style={{ fontSize: 13 }}>
+              <a href={manifest.problemUrl} style={{ color: "inherit" }}>Back to the original problem</a>
+            </p>
+          </div>
+        )}
+        {manifest && manifest.openable && (
           <div ref={frameWrapRef} style={{ flex: 1, display: "flex", background: "#fff" }}>
             <iframe
               title={manifest.title}

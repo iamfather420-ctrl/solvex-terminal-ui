@@ -4,19 +4,36 @@ import type { ProductReadback } from "@shared/productReadback";
 /**
  * Stage 22 product readback display shared by the verification page and the
  * workspace job/evidence panels. Renders only what the readback actually
- * reported: a same-origin link to /products/:productId plus reported
- * availability/release/SHA when a product exists, an honest not-generated
- * or blocked notice when status indicates it, and nothing otherwise.
- * It never fetches product bytes; opening the product goes through the
- * authenticated product page and its tenant-checked gateway.
+ * reported. A product link is rendered ONLY for an openable product
+ * (readback.openable): a BLOCKED/UNAVAILABLE/FAILED/WITHDRAWN/NOT_GENERATED
+ * record still carries a productId/productUrl upstream, but presence of an
+ * id is not an openable product, so those states get an honest blocked
+ * notice with the record id and NO link. It never fetches product bytes;
+ * opening the product goes through the authenticated product page and its
+ * tenant-checked gateway.
  */
 export function ProductReadbackNotice({ readback }: { readback: ProductReadback }) {
-  if (!readback.productId || !readback.productPath) {
-    if (!readback.absentLabel) return null;
+  if (!readback.openable || !readback.productId || !readback.productPath) {
+    if (!readback.absentLabel && !readback.productId) return null;
     return (
-      <p className="status-text" role="status" style={{ margin: "8px 0 0", fontSize: 12 }}>
-        {readback.absentLabel}
-      </p>
+      <div style={{ display: "grid", gap: 6, marginTop: 8 }}>
+        {readback.absentLabel && (
+          <p className="status-text" role="status" style={{ margin: 0, fontSize: 12 }}>
+            {readback.absentLabel}
+          </p>
+        )}
+        {readback.productId && (
+          <p className="mono muted" style={{ margin: 0, fontSize: 11 }}>
+            Product record {readback.productId} — not openable
+          </p>
+        )}
+        {readback.availabilityLabel && (
+          <p className="status-text" style={{ margin: 0, fontSize: 12 }}>{readback.availabilityLabel}</p>
+        )}
+        {readback.releaseLabel && (
+          <p className="status-text" style={{ margin: 0, fontSize: 12 }}>{readback.releaseLabel}</p>
+        )}
+      </div>
     );
   }
   return (

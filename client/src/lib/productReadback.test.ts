@@ -102,11 +102,58 @@ describe("Stage 22 product readback parsing", () => {
     expect(parseProductReadback({}, { jobStatus: "QUEUED" }).absentLabel).toBeNull();
     expect(parseProductReadback({}, { jobStatus: "REVIEW_REQUIRED" }).absentLabel).toBeNull();
     expect(parseProductReadback({}).absentLabel).toBeNull();
-    // A present product always wins over an absent-state notice.
-    expect(parseProductReadback(
-      { productId: PRODUCT, productStatus: "BLOCKED" },
+    // A BLOCKED record still carries a productId upstream, but presence
+    // is not openability: no link, honest blocked notice.
+    const blocked = parseProductReadback(
+      { productId: PRODUCT, productUrl: `/products/${PRODUCT}`, productStatus: "BLOCKED" },
       { jobStatus: "FAILED" },
-    ).absentLabel).toBeNull();
+    );
+    expect(blocked.productId).toBe(PRODUCT);
+    expect(blocked.openable).toBe(false);
+    expect(blocked.productPath).toBeNull();
+    expect(blocked.absentLabel).toContain("blocked");
+  });
+
+  it("never links BLOCKED/UNAVAILABLE/FAILED/WITHDRAWN/NOT_GENERATED products", () => {
+    for (const state of ["BLOCKED", "UNAVAILABLE", "FAILED", "WITHDRAWN", "NOT_GENERATED"]) {
+      for (const payload of [
+        { productId: PRODUCT, productUrl: `/products/${PRODUCT}`, productStatus: state },
+        // Blocked availability wins even when status looks passed/generated.
+        { productId: PRODUCT, productStatus: "PASSED", productAvailability: state },
+        { productId: PRODUCT, productStatus: state, productAvailability: "GENERATED" },
+      ]) {
+        const readback = parseProductReadback(payload);
+        expect(readback.openable).toBe(false);
+        expect(readback.productPath).toBeNull();
+        expect(readback.absentLabel).toBeTruthy();
+        expect(readback.productId).toBe(PRODUCT);
+      }
+    }
+    // Deterministic blocked-record id is not openable even without status.
+    const blockedRecord = parseProductReadback({
+      productId: "prod-blocked-0123456789abcdef0123",
+      productUrl: "/products/prod-blocked-0123456789abcdef0123",
+      productStatus: "BLOCKED",
+      productAvailability: "BLOCKED",
+    });
+    expect(blockedRecord.openable).toBe(false);
+    expect(blockedRecord.productPath).toBeNull();
+    expect(blockedRecord.absentLabel).toContain("blocked");
+    expect(parseProductReadback({ productId: "prod-blocked-0123456789abcdef0123" }).openable)
+      .toBe(false);
+  });
+
+  it("still links PASSED/GENERATED products", () => {
+    for (const payload of [
+      { productId: PRODUCT, productStatus: "PASSED", productAvailability: "GENERATED" },
+      { productId: PRODUCT, productStatus: "GENERATED_VERIFIED_LOCAL" },
+      { productId: PRODUCT, productAvailability: "PUBLISHED" },
+    ]) {
+      const readback = parseProductReadback(payload);
+      expect(readback.openable).toBe(true);
+      expect(readback.productPath).toBe(`/products/${PRODUCT}`);
+      expect(readback.absentLabel).toBeNull();
+    }
   });
 
   it("does not mistake the job status for a product status", () => {

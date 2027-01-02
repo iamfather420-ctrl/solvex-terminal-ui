@@ -5,6 +5,7 @@
  *   GET /api/products/:productId          -> manifest JSON (see below)
  *   GET /api/products/:productId/open     -> generated product (HTML for web_app)
  *   GET /api/products/:productId/download -> artifact bytes (attachment)
+ *   GET /api/enterprise/products/:productId/verify-artifact -> MATCH/MISMATCH/BLOCKED
  * All three are tenant-authenticated server-side in Full-Build. The terminal
  * gateway (server/productGateway.ts) re-checks the tenant session and the
  * manifest tenant before proxying any of them; this module only normalizes
@@ -26,7 +27,16 @@ export type ProductManifest = {
   tenantId: string;
   title: string;
   productType: string;
+  /** Raw reported product status (e.g. PASSED, BLOCKED); UNKNOWN if absent. */
+  status: string;
   availability: string;
+  /**
+   * False when status or availability reports BLOCKED / UNAVAILABLE /
+   * FAILED / WITHDRAWN / NOT_GENERATED. A BLOCKED Stage 22 record still
+   * carries a real productId/productUrl upstream — presence of an id is
+   * NOT an openable product, so surfaces must not link/open/download it.
+   */
+  openable: boolean;
   releaseAuthorized: boolean;
   releaseLabel: string;
   availabilityLabel: string;
@@ -38,7 +48,25 @@ export type ProductManifest = {
   problemUrl: string;
   openUrl: string;
   downloadUrl: string;
+  verifyUrl: string;
 };
+
+/** Product states that must never be presented or proxied as openable. */
+export const NOT_OPENABLE_PRODUCT_STATES = new Set([
+  "BLOCKED",
+  "UNAVAILABLE",
+  "FAILED",
+  "WITHDRAWN",
+  "NOT_GENERATED",
+  "NOT_CREATED",
+  "NONE",
+]);
+
+export function isProductNotOpenable(...states: Array<string | null | undefined>): boolean {
+  return states.some(
+    state => typeof state === "string" && NOT_OPENABLE_PRODUCT_STATES.has(state.trim().toUpperCase()),
+  );
+}
 
 const PRODUCT_ID = /^[A-Za-z0-9][A-Za-z0-9_-]{2,127}$/;
 const SHA256 = /^[a-f0-9]{64}$/i;
@@ -92,6 +120,15 @@ export function availabilityLabel(availability: string): string {
       return "Published";
     case "BLOCKED":
       return "Blocked";
+    case "UNAVAILABLE":
+      return "Unavailable";
+    case "FAILED":
+      return "Generation failed";
+    case "WITHDRAWN":
+      return "Withdrawn";
+    case "NOT_GENERATED":
+    case "NOT_CREATED":
+      return "Not generated";
     default:
       return availability ? `Availability: ${availability}` : "Availability not confirmed";
   }
@@ -115,7 +152,9 @@ export function normalizeProductManifest(payload: unknown, expectedProductId: st
   if (!productId || productId !== expectedProductId || !isProductId(productId)) return null;
   const tenantId = str(body.tenantId, body.tenant_id);
   if (!tenantId) return null;
-  const availability = str(body.availability, body.state) ?? "UNKNOWN";
+  const status = str(body.status, body.productStatus, body.product_status) ?? "UNKNOWN";
+  const availability =
+    str(body.availability, body.productAvailability, body.product_availability, body.state) ?? "UNKNOWN";
   const releaseAuthorized = releaseAuthorizedFrom(
     body.releaseAuthorization ?? body.releaseAuthorized ?? body.approvedForCommercialRelease,
   );
@@ -130,7 +169,9 @@ export function normalizeProductManifest(payload: unknown, expectedProductId: st
     tenantId,
     title: str(body.title, body.name) ?? "Generated product",
     productType: str(body.productType, body.type, body.kind) ?? "unknown",
+    status,
     availability,
+    openable: !isProductNotOpenable(status, availability),
     releaseAuthorized,
     releaseLabel: releaseLabel(releaseAuthorized),
     availabilityLabel: availabilityLabel(availability),
@@ -142,5 +183,66 @@ export function normalizeProductManifest(payload: unknown, expectedProductId: st
     problemUrl,
     openUrl: `/api/products/${encodeURIComponent(productId)}/open`,
     downloadUrl: `/api/products/${encodeURIComponent(productId)}/download`,
+    verifyUrl: `/api/products/${encodeURIComponent(productId)}/verify-artifact`,
+  };
+}
+
+export type ArtifactVerification = {
+  productId: string;
+  /** Exactly as reported upstream; never upgraded (BLOCKED stays BLOCKED). */
+  verification: "MATCH" | "MISMATCH" | "BLOCKED";
+  verificationLabel: string;
+  reason: string | null;
+  expectedBundleSha256: string | null;
+  actualBundleSha256: string | null;
+  expectedArtifactSha256: string | null;
+  actualArtifactSha256: string | null;
+};
+
+export function artifactVerificationLabel(verification: string): string {
+  switch (verification.trim().toUpperCase()) {
+    case "MATCH":
+      return "Artifact verification: MATCH — stored bytes match the recorded digest";
+    case "MISMATCH":
+      return "Artifact verification: MISMATCH — stored bytes do not match the recorded digest";
+    case "BLOCKED":
+      return "Artifact verification: BLOCKED — artifact could not be verified";
+    default:
+      return "Artifact verification: not confirmed";
+  }
+}
+
+/**
+ * Normalize a Full-Build verify-artifact payload. Returns null unless the
+ * payload reports an exact MATCH/MISMATCH/BLOCKED for this product; an
+ * absent or unrecognized result is never dressed up as a match.
+ */
+export function normalizeArtifactVerification(
+  payload: unknown,
+  expectedProductId: string,
+): ArtifactVerification | null {
+  const root = record(payload);
+  const body = { ...root, ...record(root.product), ...record(root.verificationResult) };
+  const reportedId = str(body.productId, body.id);
+  if (reportedId && reportedId !== expectedProductId) return null;
+  const raw = str(body.verification, body.status);
+  const verification = raw?.trim().toUpperCase();
+  if (verification !== "MATCH" && verification !== "MISMATCH" && verification !== "BLOCKED") {
+    return null;
+  }
+  const reasonRaw = str(body.reason);
+  const reason =
+    reasonRaw && reasonRaw.length <= 300 && !/[\u0000-\u001f\u007f]/.test(reasonRaw)
+      ? reasonRaw
+      : null;
+  return {
+    productId: expectedProductId,
+    verification,
+    verificationLabel: artifactVerificationLabel(verification),
+    reason,
+    expectedBundleSha256: digest(body.expectedBundleSha256),
+    actualBundleSha256: digest(body.actualBundleSha256),
+    expectedArtifactSha256: digest(body.expectedArtifactSha256, body.artifactSha256),
+    actualArtifactSha256: digest(body.actualArtifactSha256),
   };
 }
